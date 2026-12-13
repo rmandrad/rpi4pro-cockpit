@@ -138,7 +138,7 @@ input[type="search"] { font: inherit; font-size: 13px; padding: 3px 10px; border
 #connHist input[type="date"] { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 #connHist .days { height: 150px; border-bottom: 1px solid var(--line); gap: 2px; } #connHist .days .d { border-bottom: 0; justify-content: flex-start; } #connHist .days .d i { border-top: 1px solid var(--card); } #connHist .days .d i.dim { opacity: .2; }
 #connHist tr.pickdev { cursor: pointer; } #connHist tr.pickdev:hover, #connHist tr.pickdev.on { background: var(--bg); } #connHist tr.pickdev button { border: 0; padding: 0; font-size: inherit; color: inherit; background: none; text-align: left; }
-#connHist .host { max-width: 300px; overflow: hidden; text-overflow: ellipsis; } #connHist .two { margin: 14px 0; } #connHist tr.on td { font-weight: 600; }
+#connHist .host { max-width: 300px; overflow: hidden; text-overflow: ellipsis; } #connHist .two { margin: 14px 0; } #connHist .two th, #connHist .two td { padding: 6px 5px; } #connHist .two .host { max-width: 190px; } #connHist tr.on td { font-weight: 600; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .pick button { border-color: var(--line); color: var(--fg); padding: 3px 12px; } .pick button:hover { background: var(--bg); color: var(--fg); border-color: var(--accent); }
 .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -1534,28 +1534,31 @@ const histories = {
       ask: "When is the router busy?", what: "average routed traffic, all paths,"})}),
 };
 
+const PATHS = [["", "All"], ["hw", "Hardware"], ["part", "Partly hardware"], ["sw", "Software"], ["slow", "Normal stack"]], PATH_COLOR = {hw: "--s3", part: "--s4", sw: "--s1", slow: "--s2"};
 // ---- recorded connections (--conn-log): volume per device and destination, and the log itself
 const connHist = (() => {
   const CH_RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [365, "1 year"], [0, "All"]];
   const box = document.createElement("section"); box.className = "card"; box.id = "connHist"; box.hidden = true;
-  box.innerHTML = `<h2>Recorded connections</h2><div class="bar-row"><div class="seg" data-c="range" role="group" aria-label="Days"></div><label class="muted">or one day <input type="date" data-c="day"></label><span class="muted" data-c="note"></span></div>
+  box.innerHTML = `<h2>Recorded connections</h2><div class="bar-row"><div class="seg" data-c="range" role="group" aria-label="Days"></div><label class="muted">or one day <input type="date" data-c="day"></label><div class="seg" data-c="by" role="group" aria-label="Chart shows"></div><span class="muted" data-c="note"></span></div>
     <div data-c="chart" style="margin-top:12px"></div><div class="two"><div><div class="pt"><b>Devices</b> <span class="muted">choose one to see only its connections</span></div><div class="scroll"><table data-c="devs"></table></div></div>
     <div><div class="pt"><b>Destinations</b> <span class="muted" data-c="destof"></span></div><div class="scroll"><table data-c="dests"></table></div></div></div>
     <div class="pt"><b>Log</b> <span class="muted">finished connections, latest first; an open one is on the Now side</span></div>
-    <div class="bar-row"><input type="search" data-c="q" placeholder="name, address, port, device or state" aria-label="Search the connection log" autocomplete="off"><span class="pick" data-c="chip"></span><span class="muted" data-c="lnote"></span></div>
+    <div class="bar-row"><div class="seg" data-c="path" role="group" aria-label="Path"></div><input type="search" data-c="q" placeholder="name, address, port, device or state" aria-label="Search the connection log" autocomplete="off"><span class="pick" data-c="chip"></span><span class="muted" data-c="lnote"></span></div>
     <div class="scroll"><table data-c="log" style="margin-top:8px"></table></div><button id="chMore" hidden>Show more</button>`;
   $("system-history").querySelector('[data-r="extra"]').after(box);
   const C = n => box.querySelector(`[data-c="${n}"]`), STEP = 50, slots = new Map();
-  let days = 1, day = "", dev = "", limit = STEP, at = 0, seq = 0, tot = null, labels = {};
+  let days = 1, day = "", dev = "", by = "dev", via = "", limit = STEP, at = 0, seq = 0, tot = null, labels = {};
   const period = () => day ? `day=${day}` : `days=${days}`;
   const name = id => id === "router" ? "The router itself" : labels[id]?.name || labels[id]?.ip || id;
-  const sum = (a, b) => a.map((x, i) => x + b[i]), vol = s => s[0] + s[1], zero = [0, 0, 0], mb = b => fmtVol(b / 1e6);
+  const sum = (a, b) => a.map((x, i) => x + b[i]), vol = s => s[0] + s[1], zero = [0, 0, 0, 0, 0, 0, 0], flat = s => [s[0], s[1], s[2], ...s[3]], mb = b => fmtVol(b / 1e6);
   const utc = d => Date.parse(d + "T00:00:00Z"), iso = t => new Date(t).toISOString().slice(0, 10);
   const dlab = (d, o = {month: "short", day: "numeric"}) => new Date(utc(d)).toLocaleDateString([], {...o, timeZone: "UTC"});
   const sync = segButtons(C("range"), CH_RANGES, () => day ? null : days, d => { days = d; day = C("day").value = ""; limit = STEP; sync(); refresh(true).catch(() => {}); });
   C("day").addEventListener("change", ev => { day = ev.target.value; limit = STEP; sync(); refresh(true).catch(() => {}); });
   C("q").addEventListener("input", () => { clearTimeout(box.t); box.t = setTimeout(() => { limit = STEP; loadLog().catch(() => {}); }, 300); });
   $("chMore").addEventListener("click", () => { limit += limit < 400 ? 150 : 500; loadLog().catch(() => {}); });
+  const bySync = segButtons(C("by"), [["dev", "By device"], ["path", "By path"]], () => by, v => { by = v; bySync(); if (tot) render(); });
+  const viaSync = segButtons(C("path"), PATHS, () => via, v => { via = v; limit = STEP; viaSync(); loadLog().catch(() => {}); });
   const choose = id => { dev = dev === id ? "" : id; limit = STEP; refresh(true).catch(() => {}); };
   box.addEventListener("click", ev => { const t = ev.target.closest("[data-dev]"); if (t) choose(t.dataset.dev); });
 
@@ -1577,36 +1580,41 @@ const connHist = (() => {
     for (const d of top) if (!slots.has(d.id)) slots.set(d.id, Array.from({length: NSLOT}, (_, i) => i + 1).find(i => ![...slots.values()].includes(i)));
     const color = id => slots.has(id) ? `--s${slots.get(id)}` : "--other", shown = top.slice().sort((a, b) => slots.get(a.id) - slots.get(b.id)), rest = devs.slice(NSLOT);
     const cols = columns().map(c => { const of = d => c.keys.reduce((a, k) => d.cols[k] ? sum(a, d.cols[k]) : a, zero);
+      if (by === "path") { const s = devs.filter(d => !dev || d.id === dev).map(of).reduce(sum, zero), known = s[3] + s[4] + s[5] + s[6];
+        return {...c, s, parts: [...PATHS.slice(1).map(([k, label], i) => ({id: k, name: label, color: PATH_COLOR[k], b: s[3 + i]})), {id: "", name: "Path not recorded", color: "--other", b: Math.max(0, vol(s) - known)}]}; }
       const parts = shown.map(d => ({id: d.id, name: name(d.id), color: color(d.id), s: of(d)})); if (rest.length) parts.push({id: null, name: `${rest.length} others`, color: "--other", s: rest.map(of).reduce(sum, zero)});
       return {...c, parts, s: parts.map(p => p.s).reduce(sum, zero)}; });
+    const size = p => p.s ? vol(p.s) : p.b;
     const max = Math.max(...cols.map(c => vol(c.s)), 1), hourly = tot.from === tot.to;
     C("note").textContent = `${tot.first ? "recorded since " + dlab(tot.first, {year: "numeric", month: "short", day: "numeric"}) : "nothing recorded yet"} · ${mb(tot.size)} on disk`;
-    C("chart").innerHTML = `<div class="pt"><b>Volume per ${hourly ? "hour" : cols.length && cols[0].keys.length > 7 || tot.days.length > 800 ? "month" : cols.some(c => c.keys.length > 1) ? "week" : "day"}</b> <span class="muted">by device, both directions · tallest ${mb(max)}</span></div>
-      <div class="days" role="img" aria-label="Volume per device over time; the table below has the totals">${cols.map((c, i) => `<div class="d${c.known ? "" : " gap"}" data-i="${i}">${c.parts.filter(p => vol(p.s)).map(p => `<i class="${dev && p.id !== dev ? "dim" : ""}" style="height:${(vol(p.s) / max * 100).toFixed(2)}%;background:var(${p.color})"></i>`).join("")}</div>`).join("")}</div>
+    C("chart").innerHTML = `<div class="pt"><b>Volume per ${hourly ? "hour" : cols.length && cols[0].keys.length > 7 || tot.days.length > 800 ? "month" : cols.some(c => c.keys.length > 1) ? "week" : "day"}</b> <span class="muted">${by === "path" ? `by path${dev ? ", " + esc(name(dev)) : ""}` : "by device"}, both directions · tallest ${mb(max)}</span></div>
+      <div class="days" role="img" aria-label="Volume per device over time; the table below has the totals">${cols.map((c, i) => `<div class="d${c.known ? "" : " gap"}" data-i="${i}">${c.parts.filter(size).map(p => `<i class="${by === "dev" && dev && p.id !== dev ? "dim" : ""}" style="height:${(size(p) / max * 100).toFixed(2)}%;background:var(${p.color})"></i>`).join("")}</div>`).join("")}</div>
       <div class="dlab muted">${cols.length ? [0, Math.floor((cols.length - 1) / 2), cols.length - 1].filter((x, i, a) => a.indexOf(x) === i).map(i => `<span>${esc(cols[i].tick)}</span>`).join("") : ""}</div>
-      <div class="legend">${shown.map(d => `<button class="lg" data-dev="${esc(d.id)}" aria-pressed="${dev === d.id}"><span class="sw" style="background:var(${color(d.id)})"></span>${esc(name(d.id))}</button>`).join("")}${rest.length ? `<span class="muted" style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><span class="sw" style="background:var(--other)"></span>${rest.length} others</span>` : ""}</div>`;
+      <div class="legend">${by === "path" ? cols[0]?.parts.filter(p => p.id || cols.some(c => c.parts.at(-1).b > 0)).map(p => `<span class="muted" style="display:inline-flex;gap:6px;align-items:center;font-size:12px;margin-right:10px"><span class="sw" style="background:var(${p.color})"></span>${esc(p.name)}</span>`).join("") || "" : shown.map(d => `<button class="lg" data-dev="${esc(d.id)}" aria-pressed="${dev === d.id}"><span class="sw" style="background:var(${color(d.id)})"></span>${esc(name(d.id))}</button>`).join("")}${by === "dev" && rest.length ? `<span class="muted" style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><span class="sw" style="background:var(--other)"></span>${rest.length} others</span>` : ""}</div>`;
     const strip = C("chart").querySelector(".days");
-    strip.addEventListener("pointermove", ev => { const e = ev.target.closest("[data-i]"); if (!e) return hideTip(); const c = cols[+e.dataset.i], rows = c.parts.filter(p => vol(p.s)).sort((a, b) => vol(b.s) - vol(a.s)).map(p => ({name: p.name, color: p.color, vals: [mb(p.s[0]), mb(p.s[1])]}));
-      showTip(c.label, ["to device", "from device"], c.known ? [...rows, {name: "Total", total: true, vals: [mb(c.s[0]), mb(c.s[1])]}] : [{name: "nothing recorded", vals: ["", ""]}], [], ev.clientX, ev.clientY); });
+    strip.addEventListener("pointermove", ev => { const e = ev.target.closest("[data-i]"); if (!e) return hideTip(); const c = cols[+e.dataset.i], rows = c.parts.filter(size).sort((a, b) => size(b) - size(a)).map(p => ({name: p.name, color: p.color, vals: p.s ? [mb(p.s[0]), mb(p.s[1])] : [mb(p.b), fmtPct(p.b / vol(c.s) * 100)]}));
+      showTip(c.label, by === "path" ? ["volume", "share"] : ["to device", "from device"], c.known ? [...rows, {name: "Total", total: true, vals: by === "path" ? [mb(vol(c.s)), ""] : [mb(c.s[0]), mb(c.s[1])]}] : [{name: "nothing recorded", vals: ["", ""]}], [], ev.clientX, ev.clientY); });
     strip.addEventListener("pointerleave", hideTip);
-    const nums = s => `<td class="num">${esc(mb(s[0]))}</td><td class="num">${esc(mb(s[1]))}</td><td class="num">${fmtCount(s[2])}</td>`, heads = '<th class="num">To device</th><th class="num">From device</th><th class="num">Connections</th>', DM = 15;
+    const hwCell = s => { const known = s[3] + s[4] + s[5] + s[6]; return known ? `<td class="num" title="${esc(PATHS.slice(1).map(([, label], i) => `${label}: ${mb(s[3 + i])}`).join("\n"))}">${fmtPct((s[3] + s[4]) / known * 100)}</td>` : '<td class="num">–</td>'; };
+    const nums = s => `<td class="num">${esc(mb(s[0]))}</td><td class="num">${esc(mb(s[1]))}</td><td class="num">${fmtCount(s[2])}</td>${hwCell(s)}`, heads = '<th class="num">To device</th><th class="num">From device</th><th class="num">Connections</th><th class="num" title="Share of the volume that travelled in hardware, at least one way">Hardware</th>', DM = 15;
     const vis = devs.filter((d, i) => i < DM || d.id === dev), hid = devs.filter(d => !vis.includes(d));
-    C("devs").innerHTML = !devs.length ? '<tr><td class="muted">none in this period</td></tr>' : `<tr><th>Device</th>${heads}</tr>` + vis.map(d => { const l = labels[d.id], sub = [l?.name && l?.ip, (l?.name || l?.ip) && d.id].filter(Boolean).join(" · ");
-      return `<tr class="pickdev${dev === d.id ? " on" : ""}" data-dev="${esc(d.id)}"><td><button aria-pressed="${dev === d.id}"><i class="sw" style="background:var(${color(d.id)})"></i> ${esc(name(d.id))}</button>${sub ? `<div class="muted" style="font-weight:400">${esc(sub)}</div>` : ""}</td>${nums(d.all)}</tr>`; }).join("") + (hid.length ? `<tr><td class="muted">${hid.length} more</td>${nums(hid.map(d => d.all).reduce(sum, zero))}</tr>` : "");
+    C("devs").innerHTML = !devs.length ? '<tr><td class="muted">none in this period</td></tr>' : `<tr><th>Device</th>${heads}</tr>` + vis.map(d => { const l = labels[d.id], sub = l?.name && l?.ip || l?.ip && l.ip !== d.id && d.id;
+      return `<tr class="pickdev${dev === d.id ? " on" : ""}" data-dev="${esc(d.id)}" title="${esc(d.id)}"><td><button aria-pressed="${dev === d.id}">${by === "dev" ? `<i class="sw" style="background:var(${color(d.id)})"></i> ` : ""}${esc(name(d.id))}</button>${sub ? `<div class="muted" style="font-weight:400">${esc(sub)}</div>` : ""}</td>${nums(d.all)}</tr>`; }).join("") + (hid.length ? `<tr><td class="muted">${hid.length} more</td>${nums(hid.map(d => d.all).reduce(sum, zero))}</tr>` : "");
     C("destof").textContent = dev ? "of " + name(dev) : "of all devices";
     const ds = tot.destinations.filter(d => d[0]).slice(0, DM), small = tot.destinations.find(d => !d[0]);
     C("dests").innerHTML = !ds.length ? '<tr><td class="muted">none in this period</td></tr>' : `<tr><th>Name or address</th>${heads}</tr>` + ds.map(([n, s]) => `<tr><td><div class="host" title="${esc(n)}">${esc(n)}</div></td>${nums(s)}</tr>`).join("")
-      + (tot.n_destinations > ds.length + (small ? 1 : 0) || small ? `<tr><td class="muted" colspan="4">and ${small ? "many" : tot.n_destinations - ds.length} smaller ones</td></tr>` : "");
+      + (tot.n_destinations > ds.length + (small ? 1 : 0) || small ? `<tr><td class="muted" colspan="5">and ${small ? "many" : tot.n_destinations - ds.length} smaller ones</td></tr>` : "");
     C("chip").innerHTML = dev ? `<button data-dev="${esc(dev)}" aria-pressed="true" title="Show all devices">${esc(name(dev))} ✕</button>` : "";
   }
   async function loadLog() {
-    const me = ++seq, r = await (await fetch(`/api/connlog?${period()}&limit=${limit}&device=${encodeURIComponent(dev)}&q=${encodeURIComponent(C("q").value)}`, {cache: "no-store"})).json();
+    const me = ++seq, r = await (await fetch(`/api/connlog?${period()}&limit=${limit}&device=${encodeURIComponent(dev)}&path=${via}&q=${encodeURIComponent(C("q").value)}`, {cache: "no-store"})).json();
     if (me !== seq) return;
     Object.assign(labels, r.devices);
     const when = (a, b) => `${dayOf(a)} ${clock(a, true)}<div class="muted">${b - a < 1 ? "one reading" : fmtSpan(b - a)}</div>`;
     const end = (addr, local, e) => { const n = local ? e.device !== "router" && labels[e.device]?.name : e.name; return `<td>${esc(addr)}${n ? `<div class="muted host" title="${esc(n)}${!local && e.name_reverse ? " (reverse lookup)" : ""}">${esc(n)}</div>` : ""}</td>`; };
+    const split = e => { const b = e.by_path, i = PATHS.findIndex(p => p[0] === e.path) - 1, all = b ? b.reduce((x, y) => x + y, 0) : 0; return all && b[i] < all ? `<div class="muted" title="${esc(PATHS.slice(1).map(([, label], j) => `${label}: ${mb(b[j])}`).join("\n"))}">${b[i] / all < .001 ? "< 0.1 %" : fmtPct(Math.min(99.9, b[i] / all * 100))} of it</div>` : ""; };
     C("log").innerHTML = !r.items.length ? '<tr><td class="muted">no finished connections match</td></tr>' : '<tr><th>Started, lasted</th><th>From</th><th>To</th><th>Protocol</th><th>Best path</th><th class="num">To device</th><th class="num">From device</th></tr>'
-      + r.items.map(e => `<tr><td${e.continued ? ' title="Began on an earlier day: this is the part since midnight"' : ""}>${e.continued ? "… " : ""}${when(e.start, e.end)}</td>${end(e.src, !e.inbound, e)}${end(e.dst, e.inbound, e)}<td>${esc(e.proto)}${e.state === "UNREPLIED" ? '<div class="muted">no answer</div>' : ""}</td><td><i class="sw" style="background:var(${PATH_COLOR[e.path]})"></i> ${esc(PATHS.find(p => p[0] === e.path)[1])}</td><td class="num">${esc(mb(e.down))}</td><td class="num">${esc(mb(e.up))}</td></tr>`).join("");
+      + r.items.map(e => `<tr><td${e.continued ? ' title="Began on an earlier day: this is the part since midnight"' : ""}>${e.continued ? "… " : ""}${when(e.start, e.end)}</td>${end(e.src, !e.inbound, e)}${end(e.dst, e.inbound, e)}<td>${esc(e.proto)}${e.state === "UNREPLIED" ? '<div class="muted">no answer</div>' : ""}</td><td><i class="sw" style="background:var(${PATH_COLOR[e.path]})"></i> ${esc(PATHS.find(p => p[0] === e.path)[1])}${split(e)}</td><td class="num">${esc(mb(e.down))}</td><td class="num">${esc(mb(e.up))}</td></tr>`).join("");
     C("lnote").textContent = `${r.items.length}${r.more ? " shown, there are more" : " found"}${r.searched_until ? ` · stopped after 4 s, after ${dlab(r.searched_until)} was searched: choose a shorter period` : ""}`;
     $("chMore").hidden = !r.more;
   }
@@ -1618,6 +1626,8 @@ const connHist = (() => {
     if (!res.ok) { if (res.status === 404) at = Infinity; return; }
     const r = await res.json();
     if (asked !== period() + dev) return;
+    for (const cols of Object.values(r.series)) for (const k in cols) cols[k] = flat(cols[k]);
+    r.destinations = r.destinations.map(([n, s]) => [n, flat(s)]);
     tot = r; labels = r.devices; box.hidden = false;
     render(); await loadLog();
   }
@@ -1751,7 +1761,6 @@ function renderTc(b) {
 }
 
 // ---- conntrack entries by path; the daemon reads the table every 10 s
-const PATHS = [["", "All"], ["hw", "Hardware"], ["part", "Partly hardware"], ["sw", "Software"], ["slow", "Normal stack"]], PATH_COLOR = {hw: "--s3", part: "--s4", sw: "--s1", slow: "--s2"};
 const CONN_STEP = 50;
 let connPath = "", connLimit = CONN_STEP, connAt = 0, connSeq = 0;
 function renderConnTabs(f) {

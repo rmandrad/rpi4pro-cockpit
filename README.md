@@ -241,12 +241,14 @@ that use DNS over HTTPS or another DNS server get reverse names only.
 
 ### Connection log
 
-`--conn-log /var/lib/rpi4pro-cockpit/connections` adds **Recorded connections** to System → History: volume per device over
+`--conn-log /var/lib/rpi4pro-cockpit/connections` adds **Recorded connections** to System → History: volume per device or path over
 time, the largest destinations, and a searchable log. Add `--resolve` to have names in it; names are not added afterwards.
 
-- `conn-YYYY-MM-DD.log` has one JSON array per connection: start, end, protocol, device, from, to, name, path, bytes to and from
-  the device, state, flags (1 = the device was called, 2 = reverse name, 4 = began on an earlier day).
-  `totals-YYYY-MM-DD.json` has the volume per device and hour, and the 100 largest destinations of each device.
+- `conn-YYYY-MM-DD.log` has one JSON array per connection: start, end, protocol, device, from, to, name, best path, bytes to
+  and from the device, state, flags (1 = the device was called, 2 = reverse name, 4 = began on an earlier day), bytes by path
+  (hardware, partly, software, normal stack).
+  `totals-YYYY-MM-DD.json` has the volume per device and hour, and the 100 largest destinations of each device, all by
+  path as well.
 - **Nothing is ever deleted.** A connection takes some 150 bytes: at 30 000 a day, 1.6 GB a year. To keep less, delete old
   `conn-*.log` files; the totals are separate and small. When less than 1 GB (or 10 % of a smaller disk) is free, connections
   are no longer written, only totals, and the event log says so.
@@ -281,7 +283,7 @@ time, the largest destinations, and a searchable log. Add `--resolve` to have na
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
 Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `nftb:*`, `tc:*`, `clients:*` and `flows:fill`.
 
-`GET /api/connlog?days=N&device=ID&q=TEXT&limit=N` returns recorded connections, latest first; `days=0` is all, `day=YYYY-MM-DD` a
+`GET /api/connlog?days=N&device=ID&path=hw|part|sw|slow&q=TEXT&limit=N` returns recorded connections, latest first; `days=0` is all, `day=YYYY-MM-DD` a
 single one. `GET /api/conntotals` takes the same period and device.
 
 ## License

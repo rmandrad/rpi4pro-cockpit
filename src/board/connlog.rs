@@ -144,16 +144,19 @@ struct Open {
     /// bytes (original direction, reply) at the start of this part, and now
     base: (u64, u64),
     cur: (u64, u64),
+    /// bytes of this part, both directions, by `Path`
+    #[serde(default)]
+    by_path: [u64; 4],
 }
 
 const INBOUND: u8 = 1;
 const REVERSE: u8 = 2;
 const CONTINUED: u8 = 4;
 
-/// A line of a day's log: start, end, protocol, device, from, to, name, path, bytes to the device,
-/// bytes from it, state, flags.
+/// A line of a day's log: start, end, protocol, device, from, to, name, best path, bytes to the
+/// device, bytes from it, state, flags, bytes by `Path` (both directions; not in the first files).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct Entry(i64, i64, String, String, String, String, String, Path, u64, u64, String, u8);
+struct Entry(i64, i64, String, String, String, String, String, Path, u64, u64, String, u8, #[serde(default)] Option<[u64; 4]>);
 
 impl Open {
     /// (to the device, from it)
@@ -169,27 +172,29 @@ impl Open {
         let (down, up) = self.down_up(self.cur.0 - self.base.0, self.cur.1 - self.base.1);
         let (name, reverse) = self.name.clone().unwrap_or_default();
         let flags = if self.inbound { INBOUND } else { 0 } | if reverse { REVERSE } else { 0 } | if self.cont { CONTINUED } else { 0 };
-        Entry(self.start as i64, self.last.max(self.start) as i64, self.proto.clone(), self.dev.clone(), self.src.clone(), self.dst.clone(), name, self.path, down, up, self.state.clone().unwrap_or_default(), flags)
+        Entry(self.start as i64, self.last.max(self.start) as i64, self.proto.clone(), self.dev.clone(), self.src.clone(), self.dst.clone(), name, self.path, down, up, self.state.clone().unwrap_or_default(), flags, Some(self.by_path))
     }
 }
 
 impl Entry {
     fn json(&self) -> Value {
-        json!({"start": self.0, "end": self.1, "proto": self.2, "device": self.3, "src": self.4, "dst": self.5, "name": Some(&self.6).filter(|n| !n.is_empty()), "path": self.7, "down": self.8, "up": self.9,
+        json!({"start": self.0, "end": self.1, "proto": self.2, "device": self.3, "src": self.4, "dst": self.5, "name": Some(&self.6).filter(|n| !n.is_empty()), "path": self.7, "by_path": self.12, "down": self.8, "up": self.9,
             "state": Some(&self.10).filter(|n| !n.is_empty()), "inbound": self.11 & INBOUND != 0, "name_reverse": self.11 & REVERSE != 0, "continued": self.11 & CONTINUED != 0})
     }
 
     /// `q` in lower case; `devs`: devices whose label has it.
-    fn matches(&self, q: &str, devs: &HashSet<&str>, dev: &str) -> bool {
-        (dev.is_empty() || self.3 == dev) && (q.is_empty() || devs.contains(self.3.as_str()) || [&self.2, &self.3, &self.4, &self.5, &self.6, &self.10].iter().any(|s| s.to_ascii_lowercase().contains(q)))
+    fn matches(&self, q: &str, devs: &HashSet<&str>, dev: &str, path: Option<Path>) -> bool {
+        path.is_none_or(|p| p == self.7) && (dev.is_empty() || self.3 == dev) && (q.is_empty() || devs.contains(self.3.as_str()) || [&self.2, &self.3, &self.4, &self.5, &self.6, &self.10].iter().any(|s| s.to_ascii_lowercase().contains(q)))
     }
 }
 
-/// (to the devices, from them, connections)
-type Sum = (u64, u64, u64);
+/// To the devices, from them, connections, and the bytes of both directions by `Path`. The first
+/// files do not have those: what they add up to less than the volume is of an unknown path.
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+struct Sum(u64, u64, u64, #[serde(default)] [u64; 4]);
 
 fn add(a: &mut Sum, b: Sum) {
-    *a = (a.0 + b.0, a.1 + b.1, a.2 + b.2);
+    *a = Sum(a.0 + b.0, a.1 + b.1, a.2 + b.2, std::array::from_fn(|i| a.3[i] + b.3[i]));
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -202,7 +207,7 @@ struct Day {
 
 impl Day {
     fn add(&mut self, dev: &str, hour: usize, dest: String, s: Sum) {
-        if s == (0, 0, 0) {
+        if s == Sum::default() {
             return;
         }
         add(self.hours.entry(dev.into()).or_default().entry(hour).or_default(), s);
@@ -332,7 +337,7 @@ impl ConnLog {
                 let old = std::mem::replace(&mut i.day, day.clone());
                 for o in i.open.values_mut() {
                     i.buffer.push((old.clone(), o.entry()));
-                    (o.start, o.last, o.base, o.cont) = (now, now, o.cur, true);
+                    (o.start, o.last, o.base, o.cont, o.by_path) = (now, now, o.cur, true, [0; 4]);
                 }
                 let body = serde_json::to_string(&i.totals.trimmed()).unwrap_or_default();
                 if let Err(e) = write_atomically(self.dir.join(format!("totals-{old}.json")), body) {
@@ -367,7 +372,7 @@ impl ConnLog {
                 }
                 let remote = if inbound { c.hosts[0] } else { c.dst_ip };
                 let base = if started { (0, 0) } else { bytes };
-                Open { start: now, last: now, proto: c.proto.clone(), src: c.src.clone(), dst: c.dst.clone(), state: None, path: c.path, dev, inbound, cont: false, remote, name: None, base, cur: base }
+                Open { start: now, last: now, proto: c.proto.clone(), src: c.src.clone(), dst: c.dst.clone(), state: None, path: c.path, dev, inbound, cont: false, remote, name: None, base, cur: base, by_path: [0; 4] }
             });
             if o.name.as_ref().is_none_or(|n| n.1) {
                 if let Some(n) = o.remote.and_then(|r| names?.get(&r)) {
@@ -385,7 +390,11 @@ impl ConnLog {
             }
             o.cur = bytes;
             let (down, up) = o.down_up(grown.0, grown.1);
-            i.totals.add(&o.dev, hour, o.dest(), (down, up, new));
+            // all of an interval goes to the path at its end, as in `PathMeter`
+            let mut by_path = [0; 4];
+            by_path[c.path as usize] = down + up;
+            o.by_path[c.path as usize] += down + up;
+            i.totals.add(&o.dev, hour, o.dest(), Sum(down, up, new, by_path));
         }
         i.started = true;
         let gone: Vec<u64> = i.open.keys().filter(|k| !seen.contains(k)).copied().collect();
@@ -463,7 +472,7 @@ impl ConnLog {
     }
 
     /// Finished connections, latest first.
-    pub fn entries_json(&self, p: &Period, query: &str, dev: &str, limit: usize) -> String {
+    pub fn entries_json(&self, p: &Period, query: &str, dev: &str, path: Option<Path>, limit: usize) -> String {
         let t0 = Instant::now();
         let q = query.trim().to_ascii_lowercase();
         let (mut out, mut used, mut more, mut until) = (vec![], HashSet::new(), false, None);
@@ -485,7 +494,7 @@ impl ConnLog {
             }
             let text = std::fs::read_to_string(self.dir.join(format!("conn-{day}.log"))).unwrap_or_default();
             let old = text.lines().rev().filter_map(|l| serde_json::from_str::<Entry>(l).ok());
-            for e in buffer.iter().rev().filter(|b| b.0 == *day).map(|b| b.1.clone()).chain(old).filter(|e| e.matches(&q, &devs, dev)) {
+            for e in buffer.iter().rev().filter(|b| b.0 == *day).map(|b| b.1.clone()).chain(old).filter(|e| e.matches(&q, &devs, dev, path)) {
                 if out.len() == limit {
                     more = true;
                     break 'days;
@@ -604,7 +613,7 @@ mod tests {
         l.step(&parse_conntrack(table).conns, &lan(), Some(&Names::demo()), &HashMap::from([("aa:00:00:00:00:20".to_string(), "pixel".to_string())]), t);
     }
     fn get(l: &ConnLog, p: (&str, u64, f64), q: &str, dev: &str) -> Vec<Value> {
-        let v: Value = serde_json::from_str(&l.entries_json(&Period::new(p.0, p.1, p.2).unwrap(), q, dev, 100)).unwrap();
+        let v: Value = serde_json::from_str(&l.entries_json(&Period::new(p.0, p.1, p.2).unwrap(), q, dev, None, 100)).unwrap();
         v["items"].as_array().unwrap().clone()
     }
 
@@ -646,6 +655,9 @@ mod tests {
             assert_eq!(v.len(), 2);
             let e = &v[0];
             assert_eq!((&e["down"], &e["up"], &e["name"], &e["path"]), (&300.into(), &0.into(), &"www5.example.com".into(), &"hw".into()));
+            assert_eq!(e["by_path"], json!([100, 0, 0, 200]));
+            let by = |path| serde_json::from_str::<Value>(&l.entries_json(&Period::new("", 1, t).unwrap(), "", "", Some(path), 9)).unwrap()["items"].as_array().unwrap().len();
+            assert_eq!((by(Path::Hw), by(Path::Part), by(Path::Slow)), (1, 0, 1));
             assert_eq!((e["start"].as_i64(), e["end"].as_i64()), (Some(t as i64), Some(t as i64 + 20)), "ends with its last packet");
             assert_eq!((&v[1]["device"], &v[1]["down"], &v[1]["up"]), (&"192.168.1.30".into(), &20.into(), &10.into()));
             assert_eq!(get(&l, ("", 1, t), "PIXEL", "").len(), 1, "by the name of the device");
@@ -654,8 +666,8 @@ mod tests {
         }
         let r: Value = serde_json::from_str(&l.totals_json(&Period::new("", 1, t).unwrap(), "")).unwrap();
         let col = local(t).1.to_string();
-        assert_eq!(r["series"]["aa:00:00:00:00:20"][&col], json!([307, 1000, 2]));
-        assert_eq!(r["destinations"], json!([["www5.example.com", [307, 1000, 2]], ["9.9.9.9", [20, 10, 1]]]));
+        assert_eq!(r["series"]["aa:00:00:00:00:20"][&col], json!([307, 1000, 2, [1107, 0, 0, 200]]));
+        assert_eq!(r["destinations"], json!([["www5.example.com", [307, 1000, 2, [1107, 0, 0, 200]]], ["9.9.9.9", [20, 10, 1, [0, 0, 0, 30]]]]));
         assert_eq!(r["devices"]["aa:00:00:00:00:20"], json!({"name": "pixel", "ip": "192.168.1.20"}));
     }
 
@@ -678,7 +690,7 @@ mod tests {
         assert_eq!(v.iter().map(|e| (e["down"].as_u64().unwrap(), e["continued"].as_bool().unwrap())).collect::<Vec<_>>(), [(300, true), (150, false)]);
         assert_eq!(get(&l, (&local(t).0, 0, next), "", "").len(), 1);
         let r: Value = serde_json::from_str(&l.totals_json(&Period::new("", 0, next).unwrap(), "")).unwrap();
-        assert_eq!(r["series"]["aa:00:00:00:00:20"], json!({local(t).0: [150, 0, 1], local(next).0: [300, 0, 0]}));
+        assert_eq!(r["series"]["aa:00:00:00:00:20"], json!({local(t).0: [150, 0, 1, [0, 0, 0, 150]], local(next).0: [300, 0, 0, [0, 0, 0, 300]]}));
         assert_eq!(r["first"], local(t).0);
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(d.0.join(format!("conn-{}.log", local(t).0))).unwrap().permissions().mode() & 0o777, 0o600);
@@ -702,13 +714,23 @@ mod tests {
     fn small_destinations_are_put_together() {
         let mut d = Day::default();
         for i in 0..DESTS_LIVE as u64 + 10 {
-            d.add("a", 1, format!("d{i}"), (i + 1, 0, 1));
+            d.add("a", 1, format!("d{i}"), Sum(i + 1, 0, 1, [0; 4]));
         }
         let (n, t) = (DESTS_LIVE as u64 + 10, d.trimmed());
         assert_eq!((d.dests["a"].len(), t.dests["a"].len()), (DESTS_LIVE + 1, DESTS_SAVED + 1));
         for x in [&d, &t] {
             assert_eq!(x.dests["a"].values().map(|s| s.0).sum::<u64>(), n * (n + 1) / 2);
         }
+    }
+
+    #[test]
+    fn files_without_paths_still_load() {
+        let e: Entry = serde_json::from_str(r#"[1,2,"tcp","aa","1.1.1.1:1","2.2.2.2:2","","slow",3,4,"",0]"#).unwrap();
+        assert_eq!((e.8, e.12), (3, None));
+        let d: Day = serde_json::from_str(r#"{"hours":{"aa":{"5":[1,2,3]}},"dests":{"aa":{"x":[1,2,3]}}}"#).unwrap();
+        assert_eq!(d.hours["aa"][&5], Sum(1, 2, 3, [0; 4]));
+        let o = r#"{"start":1.0,"last":1.0,"proto":"tcp","src":"a","dst":"b","state":null,"path":"hw","dev":"aa","inbound":false,"cont":false,"remote":null,"name":null,"base":[0,0],"cur":[1,1]}"#;
+        assert_eq!(serde_json::from_str::<Open>(o).unwrap().by_path, [0; 4]);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //!   GET  /api/history/meta  station details and notable events kept with the history
 //!   GET  /api/board      the rest of the board: SoC, sensors, ports, SFP, PCIe, storage, offload
 //!   GET  /api/connections  conntrack entries, busiest first: `?path=hw|part|sw|slow&q=TEXT&limit=N`
-//!   GET  /api/connlog    recorded connections, latest first: `?days=N` (0 = all) or `?day=YYYY-MM-DD`, `&device=ID&q=TEXT&limit=N`
+//!   GET  /api/connlog    recorded connections, latest first: `?days=N` (0 = all) or `?day=YYYY-MM-DD`, `&device=ID&path=hw|part|sw|slow&q=TEXT&limit=N`
 //!   GET  /api/conntotals  recorded volume per device and destination, same period and device
 //!   GET  /api/events     event log, `?since=ID` for incremental reads
 //!   POST /api/control    JSON action, header `X-Token: <token>`
@@ -49,6 +49,19 @@ fn query_u64(url: &str, key: &str) -> u64 {
         .find(|(k, _)| *k == key)
         .and_then(|(_, v)| v.parse().ok())
         .unwrap_or(0)
+}
+
+/// `path=`: `Some(None)` = all, `None` = not a path.
+fn query_path(url: &str) -> Option<Option<crate::board::offload::Path>> {
+    use crate::board::offload::Path;
+    Some(match query_str(url, "path").as_str() {
+        "" => None,
+        "hw" => Some(Path::Hw),
+        "part" => Some(Path::Part),
+        "sw" => Some(Path::Sw),
+        "slow" => Some(Path::Slow),
+        _ => return None,
+    })
 }
 
 /// A query value with its %XX and `+` decoded.
@@ -116,14 +129,8 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                 }
                 (tiny_http::Method::Get, "/api/board") => respond(req, 200, board.json().as_bytes().to_vec(), "application/json"),
                 (tiny_http::Method::Get, "/api/connections") => {
-                    use crate::board::offload::Path;
-                    let path = match query_str(&url, "path").as_str() {
-                        "" => None,
-                        "hw" => Some(Path::Hw),
-                        "part" => Some(Path::Part),
-                        "sw" => Some(Path::Sw),
-                        "slow" => Some(Path::Slow),
-                        _ => return respond(req, 400, b"unknown path (use hw, part, sw or slow)\n".to_vec(), "text/plain"),
+                    let Some(path) = query_path(&url) else {
+                        return respond(req, 400, b"unknown path (use hw, part, sw or slow)\n".to_vec(), "text/plain");
                     };
                     let limit = match query_u64(&url, "limit") {
                         0 => 100,
@@ -138,6 +145,9 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                     let Some(p) = crate::board::connlog::Period::new(&query_str(&url, "day"), query_u64(&url, "days"), crate::collector::now_ts()) else {
                         return respond(req, 400, b"bad day (use YYYY-MM-DD)\n".to_vec(), "text/plain");
                     };
+                    let Some(via) = query_path(&url) else {
+                        return respond(req, 400, b"unknown path (use hw, part, sw or slow)\n".to_vec(), "text/plain");
+                    };
                     let dev = query_str(&url, "device");
                     let body = if path == "/api/conntotals" {
                         l.totals_json(&p, &dev)
@@ -146,7 +156,7 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                             0 => 100,
                             n => n.min(5000) as usize,
                         };
-                        l.entries_json(&p, &query_str(&url, "q"), &dev, limit)
+                        l.entries_json(&p, &query_str(&url, "q"), &dev, via, limit)
                     };
                     respond(req, 200, body.into_bytes(), "application/json")
                 }
