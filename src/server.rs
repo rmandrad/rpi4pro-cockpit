@@ -6,7 +6,7 @@
 //!   GET  /api/history    time series; `?tier=1m|10m|1h` the long tiers (24 h / 30 d / 1 y of averages)
 //!   GET  /api/history/meta  station details and notable events kept with the history
 //!   GET  /api/board      the rest of the board: SoC, sensors, ports, SFP, PCIe, storage, offload
-//!   GET  /api/connections  conntrack entries, busiest first: `?path=hw|sw|slow&q=TEXT&limit=N`
+//!   GET  /api/connections  conntrack entries, busiest first: `?path=hw|part|sw|slow&q=TEXT&limit=N`
 //!   GET  /api/events     event log, `?since=ID` for incremental reads
 //!   POST /api/control    JSON action, header `X-Token: <token>`
 use crate::collector::Collector;
@@ -118,9 +118,10 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                     let path = match query_str(&url, "path").as_str() {
                         "" => None,
                         "hw" => Some(Path::Hw),
+                        "part" => Some(Path::Part),
                         "sw" => Some(Path::Sw),
                         "slow" => Some(Path::Slow),
-                        _ => return respond(req, 400, b"unknown path (use hw, sw or slow)\n".to_vec(), "text/plain"),
+                        _ => return respond(req, 400, b"unknown path (use hw, part, sw or slow)\n".to_vec(), "text/plain"),
                     };
                     let limit = match query_u64(&url, "limit") {
                         0 => 100,

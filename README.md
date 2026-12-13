@@ -88,7 +88,7 @@ Offload: traffic by path, flowtables, nftables counters, tc queues, WED and cryp
 
 ![System tab, offload half](docs/screenshots/system-offload.png)
 
-Every tracked connection, by path (hardware, software flow table, normal stack), busiest first, with a filter:
+Every tracked connection, by path (hardware, partly hardware, software flow table, normal stack), busiest first, with a filter:
 
 ![Connections offloaded to hardware](docs/screenshots/system-connections.png)
 
@@ -219,7 +219,13 @@ Three counters that are easy to mix up:
   (`ina2xx_adc 3-0040: error configuring the device`). If yours works, `--once` and `GET /api/board` report it.
 - Traffic by path is approximate: the kernel fetches PPE statistics every few seconds, and what a connection moved after
   the last reading (10 s) is lost when it closes. "Normal stack" includes the router's own traffic.
-- "Hardware" is the kernel's `[HW_OFFLOAD]` flag, the same as in `conntrack -L` (which lists IPv4 only unless given `-f ipv6`).
+- **Partly hardware**: the kernel sets `[HW_OFFLOAD]` when *one* direction of a connection was accepted. The PPE driver can
+  only address ports of a switch with MediaTek's tag; the MxL86252 (LAN 1 to 4 and the LAN 10G combo port) uses VLAN tags, so
+  packets to hosts there are forwarded by the CPU in the software flow table. The kernel does not say which direction was
+  refused: it is worked out from the neighbour and bridge tables, for hosts directly on the LAN. If the queues (tc) show that
+  the hardware does send to the switch, the split is dropped until the next start. History from before this version counts
+  these connections as "Hardware".
+- "Hardware" and "Partly hardware" together are the kernel's `[HW_OFFLOAD]` flag, the same as in `conntrack -L` (which lists IPv4 only unless given `-f ipv6`).
   The kernel sets it once the PPE accepted at least one direction, so a half-offloaded connection counts as hardware.
 - The fan has no speed signal in the device tree. The page shows duty and level; a stalled fan looks the same as a running one.
 - "Both ends can do" for PCIe compares the two link partners only; a slow riser or cable is what makes it drop.
@@ -229,7 +235,7 @@ Three counters that are easy to mix up:
 ## Code
 
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
-`GET /api/connections?path=hw|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
+`GET /api/connections?path=hw|part|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
 Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `tc:*`, `clients:*` and `flows:fill`.
 

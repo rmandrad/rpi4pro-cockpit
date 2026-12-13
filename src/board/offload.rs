@@ -10,14 +10,19 @@
 //! The default view comes from conntrack, where the kernel flags each offloaded flow.
 use super::fs::Fs;
 use super::nft::{self, Nft, NftReader};
+use super::reach::{Limited, Reach};
+use super::tc::Tc;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::net::IpAddr;
 use std::time::Duration;
 
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct Offload {
     pub flows: Option<Flows>,
+    /// switch ports the PPE cannot send to; offloaded connections of hosts there are `Path::Part`
+    pub limited: Vec<Limited>,
     /// throughput by path, both directions, from the growth of conntrack's byte counts
     pub rates: Option<PathRates>,
     /// sysctl nf_conntrack_acct
@@ -43,8 +48,9 @@ pub struct Offload {
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 pub struct Flows {
     pub total: u64,
-    /// in the PPE / in the software flow table / through the normal stack
+    /// in the PPE / one direction of it / in the software flow table / through the normal stack
     pub hw: u64,
+    pub part: u64,
     pub sw: u64,
     pub slow: u64,
     pub by_proto: BTreeMap<String, u64>,
@@ -69,18 +75,22 @@ pub struct Conn {
     pub mbps: Option<f64>,
     #[serde(skip)]
     key: u64,
+    /// the two hosts: sources of the original and of the reply direction, free of NAT
+    #[serde(skip)]
+    hosts: [Option<IpAddr>; 2],
 }
 
 #[derive(Serialize, Clone, Copy, Default, Debug, PartialEq)]
 pub struct PathRates {
     pub hw: f64,
+    pub part: f64,
     pub sw: f64,
     pub slow: f64,
 }
 
 impl Conn {
     pub(super) fn demo(proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
-        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0 }
+        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0, hosts: [None; 2] }
     }
 }
 
@@ -90,6 +100,8 @@ impl Conn {
 pub enum Path {
     /// in the PPE
     Hw,
+    /// in the PPE one way, in the software flow table the other way
+    Part,
     /// software flow table
     Sw,
     /// normal network stack
@@ -122,7 +134,7 @@ impl PathMeter {
         if now <= at || !f.accounting {
             return None;
         }
-        let mut sum = [0u64; 3];
+        let mut sum = [0u64; 4];
         let r = |b: u64| (b as f64 * 8.0 / (now - at) / 1e3).round() / 1e3;
         for c in &mut f.conns {
             let Some(bytes) = c.bytes else { continue };
@@ -130,7 +142,18 @@ impl PathMeter {
             sum[c.path as usize] += grown;
             c.mbps = Some(r(grown));
         }
-        Some(PathRates { hw: r(sum[0]), sw: r(sum[1]), slow: r(sum[2]) })
+        Some(PathRates { hw: r(sum[0]), part: r(sum[1]), sw: r(sum[2]), slow: r(sum[3]) })
+    }
+}
+
+impl Flows {
+    /// Move offloaded connections of hosts that the PPE cannot send to from `Hw` to `Part`.
+    fn split(&mut self, out_of_reach: &HashSet<IpAddr>) {
+        for c in self.conns.iter_mut().filter(|c| c.path == Path::Hw && c.hosts.iter().flatten().any(|h| out_of_reach.contains(h))) {
+            c.path = Path::Part;
+            self.hw -= 1;
+            self.part += 1;
+        }
     }
 }
 
@@ -183,7 +206,7 @@ pub fn parse_conntrack(t: &str) -> Flows {
         let before = w.iter().position(|x| x.starts_with("src=")).and_then(|i| w.get(i.checked_sub(1)?));
         let state = before.filter(|s| s.len() > 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) && s.bytes().any(|b| b.is_ascii_uppercase()));
         let state = if l.contains("[UNREPLIED]") { Some("UNREPLIED".to_string()) } else { state.map(|s| s.to_string()) };
-        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w) });
+        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w), hosts: [0, 1].map(|i| all("src=").get(i)?.parse().ok()) });
     }
     f
 }
@@ -300,10 +323,12 @@ pub struct OffloadReader {
     prev_irq: Option<(f64, u64)>,
     meter: PathMeter,
     nft: NftReader,
+    reach: Reach,
 }
 
 impl OffloadReader {
-    pub fn read(&mut self, fs: &Fs, deep: bool, now: f64) -> Offload {
+    /// `tc`: the queues of the previous reading.
+    pub fn read(&mut self, fs: &Fs, deep: bool, tc: Option<&Tc>, now: f64) -> Offload {
         let dbg = "/sys/kernel/debug";
         let units = |p: &str| fs.list(dbg).into_iter().filter(|n| n.strip_prefix(p).is_some_and(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit()))).collect::<Vec<_>>();
         let (ppes, weds) = (units("ppe"), units("wed"));
@@ -316,6 +341,10 @@ impl OffloadReader {
         }
         let ct = "/proc/sys/net/netfilter/nf_conntrack";
         let mut flows = fs.text("/proc/net/nf_conntrack").map(|t| parse_conntrack(&t));
+        let (limited, hosts) = self.reach.read(fs, tc);
+        if let Some(f) = &mut flows {
+            f.split(&hosts);
+        }
         let rates = flows.as_mut().and_then(|f| self.meter.step(f, now));
         // listing does not reset anything; -t leaves out set contents, which can be large
         let (nft, nft_error) = match fs.is_live().then(|| crate::util::run_strs("nft", &["-t", "list", "ruleset"], Duration::from_secs(5))) {
@@ -329,6 +358,7 @@ impl OffloadReader {
         };
         Offload {
             flows,
+            limited,
             rates,
             acct: fs.num::<u32>(&format!("{ct}_acct")).map(|v| v != 0),
             counted: nft.as_ref().filter(|n| !n.flowtables.is_empty()).map(|n| n.flowtables.iter().all(|f| f.counter)),
@@ -367,6 +397,28 @@ mod tests {
     }
 
     #[test]
+    fn connections_the_ppe_carries_one_way() {
+        let line = |src: &str, peer: &str, bytes: u64, flag: &str| format!("ipv4 2 tcp 6 src={src} dst=1.1.1.1 sport=1 dport=443 packets=1 bytes={bytes} src={peer} dst=9.9.9.9 sport=443 dport=1 packets=1 bytes=0 {flag} mark=0 use=1\n");
+        let table = |b: u64| line("192.168.200.10", "1.1.1.1", b, "[HW_OFFLOAD]") + &line("192.168.200.11", "1.1.1.1", b, "[HW_OFFLOAD]") + &line("192.168.200.10", "1.1.1.2", b, "[OFFLOAD]")
+            // published port: the host behind the switch is the one that replies
+            + &line("8.8.8.8", "192.168.200.10", b, "[HW_OFFLOAD]")
+            + "ipv6 10 udp 17 src=fd20:0020:0000:0000:0000:0000:0000:0010 dst=2001:db8::1 sport=1 dport=443 packets=1 bytes=5 src=2001:db8::1 dst=fd20:0020:0000:0000:0000:0000:0000:0010 sport=443 dport=1 packets=1 bytes=5 [HW_OFFLOAD] mark=0 use=1\n";
+        let far: HashSet<IpAddr> = ["192.168.200.10", "fd20:20::10"].iter().map(|a| a.parse().unwrap()).collect();
+        let mut m = PathMeter::default();
+        let mut step = |t, b| {
+            let mut f = parse_conntrack(&table(b));
+            f.split(&far);
+            let r = m.step(&mut f, t);
+            (f, r)
+        };
+        step(0.0, 0);
+        let (f, r) = step(10.0, 1_250_000);
+        assert_eq!((f.total, f.hw, f.part, f.sw, f.slow), (5, 1, 3, 1, 0));
+        assert_eq!(r.unwrap(), PathRates { hw: 1.0, part: 2.0, sw: 1.0, slow: 0.0 });
+        assert!(connections_json(&f.conns, Some(Path::Part), "", 9).contains(r#""path":"part""#));
+    }
+
+    #[test]
     fn connection_list_works_without_accounting() {
         let f = parse_conntrack(
             "ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.9 dst=10.0.0.1 sport=50000 dport=22 src=10.0.0.1 dst=192.168.1.9 sport=22 dport=50000 [ASSURED] mark=0 use=1\n\
@@ -391,7 +443,7 @@ mod tests {
         assert_eq!(step(&mut m, 0.0, line(1, 5_000_000_000, "[HW_OFFLOAD] ") + &line(2, 1000, "") + &line(3, 9_000_000, "")), None, "old volume is not a rate");
         // 1 grew by 125 MB in hardware, 2 closed, 3 is a new connection on the same tuple, 4 is new
         let r = step(&mut m, 10.0, line(1, 5_125_000_000, "[HW_OFFLOAD] ") + &line(3, 1_250_000, "") + &line(4, 2_500_000, "[OFFLOAD] ")).unwrap();
-        assert_eq!(r, PathRates { hw: 100.0, sw: 2.0, slow: 1.0 });
+        assert_eq!(r, PathRates { hw: 100.0, part: 0.0, sw: 2.0, slow: 1.0 });
         // without accounting there is nothing to say, which is not the same as zero
         assert_eq!(step(&mut m, 20.0, "ipv4 2 tcp 6 src=a dst=b sport=1 dport=2 src=b dst=a sport=2 dport=1 mark=0 use=1\n".into()), None);
         assert_eq!(parse_pending("wq_add   wq_del   wq_stats\n       1        0        3\n       2        0       -1\n"), Some((3, 0, 2)));
@@ -403,10 +455,10 @@ mod tests {
         t.file("sys/kernel/debug/ppe0/bind", "0012a BND IPv4 5T orig=10.0.0.2:1->1.1.1.1:2 new=9.9.9.9:1->1.1.1.1:2 eth=.. packets=1 bytes=2\n00200 BND IPv6 5T orig=fd00::1:1->fd00::2:2 eth=.. packets=1 bytes=2\n");
         t.file("sys/kernel/debug/wed0/txinfo", "======== WED TX:\nWED_TX_MIB(0)                    00000010\nWED_RING_TX(0) BASE              4a000000\nWED_RING_TX(0) CNT               00000800\nWED_RING_TX(0) CIDX              00000012\nWED_RING_TX(0) DIDX              00000010\n");
         t.file("sys/kernel/debug/wed1/txinfo", "").file("sys/module/mt7996e/parameters/wed_enable", "N\n");
-        let o = OffloadReader::default().read(&t.fs(), false, 1.0);
+        let o = OffloadReader::default().read(&t.fs(), false, None, 1.0);
         assert!(o.ppe.is_empty() && o.wed.is_empty());
         assert_eq!((o.ppe_units, o.wed_units, o.wed_enabled), (1, 2, Some(false)));
-        let o = OffloadReader::default().read(&t.fs(), true, 1.0);
+        let o = OffloadReader::default().read(&t.fs(), true, None, 1.0);
         assert_eq!((o.ppe[0].bound, o.ppe[0].by_type["IPv4 5T"]), (2, 1));
         assert_eq!(o.wed[0].rings, [Ring { name: "WED_RING_TX(0)".into(), size: 2048, cidx: 18, didx: 16 }]);
         assert!(o.wed[0].attached && !o.wed[1].attached);

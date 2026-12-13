@@ -150,7 +150,7 @@ i.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 button.jack { display: grid; gap: 1px; width: 168px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); background: var(--bg); align-content: start; }
 button.jack:hover { background: var(--bg); color: var(--fg); border-color: var(--accent); } button.jack[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric: tabular-nums; } button.jack .bar { margin-top: 4px; }
-@media (max-width: 600px) { main { padding: 10px; } nav.tabs { margin-left: 0 !important; max-width: 100%; overflow-x: auto; } nav.tabs button { padding: 4px 10px; white-space: nowrap; } button.jack { width: calc(50% - 4px); } }
+@media (max-width: 600px) { main { padding: 10px; } #connPath button { padding: 4px 6px; } nav.tabs { margin-left: 0 !important; max-width: 100%; overflow-x: auto; } nav.tabs button { padding: 4px 10px; white-space: nowrap; } button.jack { width: calc(50% - 4px); } }
 </style>
 </head>
 <body>
@@ -1418,8 +1418,8 @@ const CH = {
   cpu: {title: "CPU load", fmt: fmtPct, bounds: () => [0, 100], series: () => [{key: "board:cpu:busy", label: "Busy", color: "--s1"}, {key: "board:cpu:softirq", label: "of which packet processing (softirq)", color: "--s2"}]},
   tempSoc: {title: "Temperature: SoC and Wi-Fi", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(true)},
   tempRest: {title: "Temperature: PHYs, SFP, storage", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(false)},
-  flows: {title: "Connections by path", wide: true, fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]},
-  paths: {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]},
+  flows: {title: "Connections by path", wide: true, fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:part", label: "Partly hardware", color: "--s4"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]},
+  paths: {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:part", label: "Partly hardware", color: "--s4"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]},
   port: {title: () => { const p = selected(); return p ? p.title : "Port"; }, note: () => selected()?.name, fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => portSeries(selected()), marks: e => aboutPort(selected())(e)},
 };
 rangeBar($("ovRange")); rangeBar($("ptRange")); rangeBar($("syRange"));
@@ -1525,7 +1525,7 @@ const histories = {
     foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules with a comment, packets per minute", k => ({label: `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
     foundChart(/^tc:.*:drop$/, "dropped packets per minute", tcLabel, {title: "Queue drops", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
     foundChart(/^tc:.*:backlog$/, "data waiting to be sent, read every 10 s", tcLabel, {title: "Queue backlog", fmt: fmtKB, bounds: zeroUp(1)})],
-    patterns: () => ({part: k => k === "path:hw" ? "tx" : k === "path:sw" || k === "path:slow" ? "rx" : null, marks: healthMark, names: ["hardware", "CPU"], parts: "in hardware (dark) and through the CPU",
+    patterns: () => ({part: k => k === "path:hw" ? "tx" : k === "path:part" || k === "path:sw" || k === "path:slow" ? "rx" : null, marks: healthMark, names: ["hardware", "CPU"], parts: "in hardware (dark) and, at least one way, through the CPU",
       ask: "When is the router busy?", what: "average routed traffic, all paths,"})}),
 };
 
@@ -1550,8 +1550,8 @@ function renderTiles(b) {
   out.push(tile("CPU", fmt(b.cpu.busy_pct, 0, " %"), `${fmt(b.cpu.freq_mhz, 0, " MHz")} · load ${b.cpu.load.map(x => fmt(x, 1)).join(" ")}`, meter(b.cpu.busy_pct, loadCls(b.cpu.busy_pct))));
   if (cpu) out.push(tile("CPU temperature", fmt(cpu.temp, 0, " °C"), fan ? `fan ${fmt(fan.duty_pct, 0, " %")}${fan.level != null ? ` (level ${fan.level} of ${fan.max_level ?? "?"})` : ""}` : "no fan found", meter(cpu.temp / 1.25, cpu.temp >= 110 ? "m-bad" : cpu.temp >= 85 ? "m-warn" : "")));
   if (b.mem) out.push(tile("Memory", fmt(b.mem.used_pct, 0, " %"), `${fmt((b.mem.total_mb - b.mem.available_mb) / 1024, 1)} of ${fmt(b.mem.total_mb / 1024, 1, " GB")}`, meter(b.mem.used_pct, loadCls(b.mem.used_pct))));
-  const pr = b.offload.rates, pt = pr && b.offload.counted !== false ? pr.hw + pr.sw + pr.slow : 0;
-  if (f) out.push(pt > 0 ? tile("Traffic in hardware", fmtPct(pr.hw / pt * 100), `${f.hw} of ${f.total} connections`, meter(pr.hw / pt * 100)) : tile("Offloaded flows", String(f.hw), `of ${f.total} connections in hardware`, meter(f.total ? f.hw / f.total * 100 : 0)));
+  const pr = b.offload.rates, pt = pr && b.offload.counted !== false ? pr.hw + pr.part + pr.sw + pr.slow : 0, partly = b.offload.limited.length && pt > 0 ? `, ${fmtPct(pr.part / pt * 100)} partly` : "";
+  if (f) out.push(pt > 0 ? tile("Traffic in hardware", fmtPct(pr.hw / pt * 100), `${f.hw} of ${f.total} connections${partly}`, meter(pr.hw / pt * 100)) : tile("Offloaded flows", String(f.hw), `of ${f.total} connections in hardware`, meter(f.total ? f.hw / f.total * 100 : 0)));
   if (sta != null) out.push(tile("Wi-Fi clients", String(sta), esc([...new Set(lastSt.radios.map(r => r.band).filter(Boolean))].join(" / ")) || "no radio"));
   $("tiles").innerHTML = out.join("");
 }
@@ -1601,11 +1601,12 @@ function renderSystem(b) {
     <div class="card"><h2>Wi-Fi offload (WED)</h2>${kv([["Enabled in mt7996e", yes(o.wed_enabled, "yes", "no") || '<span class="muted">driver not loaded</span>'], ["Units", o.wed_units || null], ...o.wed.map(w => [w.name, w.attached ? `attached, ${w.rings.length} rings` : "no Wi-Fi device attached"])])}</div>
     <div class="card"><h2>Crypto engine (EIP-197)</h2>${kv([["Driver", yes(c.bound, "running", "not bound")], ["Algorithms", c.algs || null], ["Interrupts", c.irq_per_s != null ? fmt(c.irq_per_s, 0, " per second") : null], ["In use", c.bound ? esc(c.in_use.join(", ")) || "nothing right now" : null], ...c.preferred.map(x => [x[0], esc(x[1])])])}</div>`;
   // bytes of offloaded flows reach conntrack only through a flowtable with `counter`
-  const r = o.rates, missing = o.counted === false, rt = r ? r.hw + r.sw + r.slow : 0;
+  const r = o.rates, missing = o.counted === false, rt = r ? r.hw + r.part + r.sw + r.slow : 0, lim = o.limited;
   const row = (label, color, n, mbps, counted) => `<tr><td><i class="sw" style="background:var(${color})"></i> ${label}</td><td class="num">${n}</td><td class="num">${f.total ? Math.round(n / f.total * 100) + " %" : "–"}</td>
     <td class="num">${!r ? "–" : counted ? esc(fmtRate(mbps)) : "not counted"}</td><td class="num">${r && rt > 0 && !missing ? fmtPct(mbps / rt * 100) : "–"}</td></tr>`;
   $("paths").innerHTML = !f ? '<div class="muted">Connection table not readable (needs root and nf_conntrack).</div>'
-    : `<div class="scroll"><table><tr><th>Path</th><th class="num">Connections</th><th class="num"></th><th class="num">Traffic</th><th class="num"></th></tr>` + row("Hardware (PPE)", "--s3", f.hw, r?.hw, !missing) + row("Software flow table", "--s1", f.sw, r?.sw, !missing) + row("Normal stack", "--s2", f.slow, r?.slow, true) + "</table></div>"
+    : `<div class="scroll"><table><tr><th>Path</th><th class="num">Connections</th><th class="num"></th><th class="num">Traffic</th><th class="num"></th></tr>` + row("Hardware (PPE)", "--s3", f.hw, r?.hw, !missing) + (lim.length || f.part ? row("Partly hardware", "--s4", f.part, r?.part, !missing) : "") + row("Software flow table", "--s1", f.sw, r?.sw, !missing) + row("Normal stack", "--s2", f.slow, r?.slow, true) + "</table></div>"
+      + (lim.length ? `<p class="muted" style="font-size:12px;margin:8px 0 0"><b>Partly hardware</b>: the PPE driver cannot send to ${esc(lim.map(l => l.port).join(", "))}, as their switch uses the ${esc([...new Set(lim.map(l => l.tag))].join(", "))} tag. The CPU forwards what goes to hosts there; the other direction can be in hardware.</p>` : "")
       + (o.acct === false ? '<p class="warnline">No traffic figures: connection accounting is off. Set <b>net.netfilter.nf_conntrack_acct=1</b>; it applies to new connections.</p>' : missing ? '<p class="warnline">A flowtable has no <b>counter</b>, so the bytes of offloaded connections are not reported.</p>' : "");
   const flag = (v, a, n) => `<span class="${v ? "sig-good" : "sig-mid"}">${v ? a : n}</span>`, nft = o.nft;
   $("ftabs").innerHTML = !nft ? `<div class="muted">nftables not readable. ${esc(o.nft_error || "")}</div>` : !nft.flowtables.length ? '<div class="muted">No flowtable in the ruleset, so nothing is offloaded.</div>'
@@ -1655,13 +1656,14 @@ function renderTc(b) {
 }
 
 // ---- conntrack entries by path; the daemon reads the table every 10 s
-const PATHS = [["", "All"], ["hw", "Hardware"], ["sw", "Software"], ["slow", "Normal stack"]], PATH_COLOR = {hw: "--s3", sw: "--s1", slow: "--s2"};
+const PATHS = [["", "All"], ["hw", "Hardware"], ["part", "Partly hardware"], ["sw", "Software"], ["slow", "Normal stack"]], PATH_COLOR = {hw: "--s3", part: "--s4", sw: "--s1", slow: "--s2"};
 const CONN_STEP = 50;
 let connPath = "", connLimit = CONN_STEP, connAt = 0, connSeq = 0;
 function renderConnTabs(f) {
-  const n = {"": f?.total, hw: f?.hw, sw: f?.sw, slow: f?.slow}, host = $("connPath");
+  const n = {"": f?.total, hw: f?.hw, part: f?.part, sw: f?.sw, slow: f?.slow}, host = $("connPath");
   if (!host.children.length) for (const [k] of PATHS) { const b = document.createElement("button"); b.dataset.path = k; host.append(b); }
   PATHS.forEach(([k, label], i) => { host.children[i].textContent = `${label} (${n[k] ?? "–"})`; host.children[i].setAttribute("aria-pressed", String(k === connPath)); });
+  host.querySelector("[data-path=part]").hidden = !f?.part && !board?.offload.limited.length && connPath !== "part";
 }
 async function loadConns(force) {
   if (!force && Date.now() - connAt < 10e3) return;

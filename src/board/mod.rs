@@ -13,6 +13,7 @@ pub mod io;
 pub mod nft;
 pub mod offload;
 pub mod ports;
+pub mod reach;
 pub mod sensors;
 pub mod soc;
 pub mod tc;
@@ -129,7 +130,7 @@ impl Sampler {
             s.ubi = io::ubi(fs);
             s.mounts = io::mounts(fs);
             s.clock = io::clock(fs, now);
-            s.offload = self.offload.read(fs, self.cfg.offload_debugfs, now);
+            s.offload = self.offload.read(fs, self.cfg.offload_debugfs, s.tc.as_ref(), now);
             (s.tc, s.tc_error) = match self.tc.read(fs, now) {
                 Ok(t) => (t, None),
                 Err(e) => (None, Some(e)),
@@ -171,6 +172,8 @@ fn series(s: &BoardState) -> Vec<(String, f64)> {
     }
     if let Some(f) = &s.offload.flows {
         put("flows:hw".into(), Some(f.hw as f64));
+        // only where a switch is out of the PPE's reach
+        put("flows:part".into(), Some(f.part as f64).filter(|_| !s.offload.limited.is_empty()));
         put("flows:sw".into(), Some(f.sw as f64));
         put("flows:slow".into(), Some(f.slow as f64));
     }
@@ -178,6 +181,7 @@ fn series(s: &BoardState) -> Vec<(String, f64)> {
     if let Some(r) = s.offload.rates {
         let counted = s.offload.counted != Some(false);
         put("path:hw".into(), Some(r.hw).filter(|_| counted));
+        put("path:part".into(), Some(r.part).filter(|_| counted && !s.offload.limited.is_empty()));
         put("path:sw".into(), Some(r.sw).filter(|_| counted));
         put("path:slow".into(), Some(r.slow));
     }

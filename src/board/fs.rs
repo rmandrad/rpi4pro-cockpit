@@ -35,6 +35,18 @@ impl Fs {
         self.text(p)?.parse().ok()
     }
 
+    /// A binary sysfs table of fixed-size records. Read in whole records: the kernel refuses other offsets.
+    pub fn records(&self, p: &str, size: usize) -> Vec<u8> {
+        use std::io::Read;
+        let (mut out, mut buf) = (vec![], vec![0; 256 * size]);
+        if let Ok(mut f) = std::fs::File::open(self.path(p)) {
+            while let Ok(n @ 1..) = f.read(&mut buf) {
+                out.extend_from_slice(&buf[..n]);
+            }
+        }
+        out
+    }
+
     /// Sorted names in a directory; `hwmon2` sorts before `hwmon10`.
     pub fn list(&self, p: &str) -> Vec<String> {
         let mut v: Vec<String> =

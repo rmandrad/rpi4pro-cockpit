@@ -110,7 +110,7 @@ impl Demo {
             devices: devs,
             ..Default::default()
         };
-        let conns = (0..hw + 64 + 210).map(|i| demo_conn(i, if i < hw { offload::Path::Hw } else if i < hw + 64 { offload::Path::Sw } else { offload::Path::Slow }, t)).collect();
+        let conns = (0..hw + 64 + 210).map(|i| demo_conn(i, if i < hw { if i % 9 < 5 { offload::Path::Part } else { offload::Path::Hw } } else if i < hw + 64 { offload::Path::Sw } else { offload::Path::Slow }, t)).collect();
         // multi-queue ports as mtk_eth_soc sets them up, a shaped guest network and a filter
         let st = |bytes: f64, drops: u64, qlen: u64, mbps: f64, drop_pm: f64| tc::Stats {
             bytes: bytes as u64,
@@ -124,7 +124,7 @@ impl Demo {
             drop_pm: (dt > 0.0).then_some(r1(drop_pm)),
         };
         let mut qdiscs = vec![];
-        for (dev, share, seed) in [("eth1", wan * 0.004, 30.0), ("eth2", wan * 0.02, 31.0), ("eth0", 0.2, 32.0)] {
+        for (dev, share, seed) in [("eth1", wan * 0.004, 30.0), ("eth2", (l1 + l3 + l6) * 0.98, 31.0), ("eth0", 0.2, 32.0)] {
             let (drops, qlen) = (if dev == "eth2" { 5_210 + (t / 6.0) as u64 } else { 12 }, if dev == "eth2" { (14.0 * wob(t, seed)) as u64 } else { 0 });
             let pm = if dev == "eth2" { 20.0 * wob(t, seed) } else { 0.0 };
             qdiscs.push(tc::Qdisc { dev: dev.into(), kind: "mq".into(), handle: "0:".into(), root: true, dev_mbps: ports.iter().find(|p: &&ports::Port| p.name == dev).and_then(|p| p.mbps_tx), st: st(6e9 + share * t * 125e3, drops, qlen, share, pm), ..Default::default() });
@@ -240,14 +240,16 @@ impl Demo {
             offload: offload::Offload {
                 flows: Some(offload::Flows {
                     total: hw + 64 + 210,
-                    hw,
+                    hw: (0..hw).filter(|i| i % 9 >= 5).count() as u64,
+                    part: (0..hw).filter(|i| i % 9 < 5).count() as u64,
                     sw: 64,
                     slow: 210,
                     by_proto: [("tcp".to_string(), hw), ("udp".to_string(), 262), ("icmp".to_string(), 12)].into(),
                     accounting: true,
                     ..Default::default()
                 }),
-                rates: (dt > 0.0).then(|| offload::PathRates { hw: r1(wan * 1.02), sw: r1(38.0 * wob(t, 20.0)), slow: r1(16.0 * wob(t, 21.0)) }),
+                limited: ["lan1", "lan2", "lan3", "lan4", "lan6"].map(|p| reach::Limited { port: p.into(), conduit: "eth2".into(), tag: "mxl862xx-8021q".into() }).to_vec(),
+                rates: (dt > 0.0).then(|| offload::PathRates { hw: r1(wan * 0.45), part: r1(wan * 0.57), sw: r1(38.0 * wob(t, 20.0)), slow: r1(16.0 * wob(t, 21.0)) }),
                 acct: Some(true),
                 counted: Some(true),
                 pending: Some((0, 0, 2)),
