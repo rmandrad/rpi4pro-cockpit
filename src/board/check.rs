@@ -56,7 +56,12 @@ pub fn judge(s: &BoardState) -> Vec<(L, String)> {
 
 /// Prints the report; returns whether nothing failed.
 pub fn run(cfg: BoardCfg) -> bool {
-    let r = judge(&super::sample_twice(cfg, Duration::from_secs(1)));
+    let names = cfg.resolve.then(super::resolve::probe);
+    let mut r = judge(&super::sample_twice(cfg, Duration::from_secs(1)));
+    r.extend(names.map(|n| match n {
+        Ok(()) => (L::Ok, "connection names: systemd-resolved reports its lookups".into()),
+        Err(e) => (L::Warn, format!("connection names: no lookups from systemd-resolved: {e}")),
+    }));
     println!("\n== Board ==");
     for (l, t) in &r {
         println!("[{}] {t}", match l { L::Ok => " OK ", L::Info => "INFO", L::Warn => "WARN", L::Fail => "FAIL" });

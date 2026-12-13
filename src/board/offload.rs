@@ -11,6 +11,7 @@
 use super::fs::Fs;
 use super::nft::{self, Nft, NftReader};
 use super::reach::{Limited, Reach};
+use super::resolve::{Name, Names};
 use super::tc::Tc;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -78,6 +79,9 @@ pub struct Conn {
     /// the two hosts: sources of the original and of the reply direction, free of NAT
     #[serde(skip)]
     hosts: [Option<IpAddr>; 2],
+    /// address part of `dst`
+    #[serde(skip)]
+    dst_ip: Option<IpAddr>,
 }
 
 #[derive(Serialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -90,7 +94,8 @@ pub struct PathRates {
 
 impl Conn {
     pub(super) fn demo(proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
-        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0, hosts: [None; 2] }
+        let dst_ip = dst.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
+        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0, hosts: [None; 2], dst_ip }
     }
 }
 
@@ -206,7 +211,7 @@ pub fn parse_conntrack(t: &str) -> Flows {
         let before = w.iter().position(|x| x.starts_with("src=")).and_then(|i| w.get(i.checked_sub(1)?));
         let state = before.filter(|s| s.len() > 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) && s.bytes().any(|b| b.is_ascii_uppercase()));
         let state = if l.contains("[UNREPLIED]") { Some("UNREPLIED".to_string()) } else { state.map(|s| s.to_string()) };
-        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w), hosts: [0, 1].map(|i| all("src=").get(i)?.parse().ok()) });
+        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w), hosts: [0, 1].map(|i| all("src=").get(i)?.parse().ok()), dst_ip: all("dst=").first().and_then(|a| a.parse().ok()) });
     }
     f
 }
@@ -218,17 +223,42 @@ pub struct Ppe {
     pub by_type: BTreeMap<String, u64>,
 }
 
-/// The connections of one path (all without one) whose addresses, protocol or state contain
-/// `query`, busiest first, as JSON: how many match, and the first `limit` of them.
-pub fn connections_json(conns: &[Conn], path: Option<Path>, query: &str, limit: usize) -> String {
+/// A connection as `GET /api/connections` lists it.
+#[derive(Serialize)]
+struct Row<'a> {
+    #[serde(flatten)]
+    conn: &'a Conn,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dst_name: Option<String>,
+    /// `dst_name` is from a reverse lookup, not a name somebody asked for
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dst_name_reverse: Option<bool>,
+}
+
+/// The connections of one path (all without one) whose addresses, protocol, state or name contain
+/// `query`, busiest first, as JSON: how many match, and the first `limit` of them. Names that are
+/// missing in those are looked up for the next call.
+pub fn connections_json(conns: &[Conn], path: Option<Path>, query: &str, limit: usize, names: Option<&Names>) -> String {
     let q = query.trim().to_lowercase();
+    let name = |c: &Conn| -> Option<Name> { names?.get(&c.dst_ip?) };
     let hit = |c: &&Conn| {
         path.is_none_or(|p| p == c.path)
-            && (q.is_empty() || [c.src.as_str(), &c.dst, &c.proto, c.state.as_deref().unwrap_or("")].iter().any(|s| s.to_lowercase().contains(&q)))
+            && (q.is_empty() || [c.src.as_str(), &c.dst, &c.proto, c.state.as_deref().unwrap_or("")].iter().any(|s| s.to_lowercase().contains(&q)) || name(c).is_some_and(|n| n.name.contains(&q)))
     };
     let mut v: Vec<&Conn> = conns.iter().filter(hit).collect();
     v.sort_by(|a, b| b.mbps.unwrap_or(0.0).total_cmp(&a.mbps.unwrap_or(0.0)).then(b.bytes.cmp(&a.bytes)).then_with(|| a.src.cmp(&b.src)));
-    serde_json::json!({"matching": v.len(), "items": &v[..v.len().min(limit)]}).to_string()
+    let shown = &v[..v.len().min(limit)];
+    if let Some(n) = names {
+        n.want(shown.iter().filter_map(|c| c.dst_ip));
+    }
+    let items: Vec<Row> = shown
+        .iter()
+        .map(|c| {
+            let n = name(c);
+            Row { conn: c, dst_name_reverse: n.as_ref().map(|n| n.reverse), dst_name: n.map(|n| n.name) }
+        })
+        .collect();
+    serde_json::json!({"matching": v.len(), "names": names.is_some(), "items": items}).to_string()
 }
 
 /// `ppeN/bind`: "0012a BND IPv4 5T orig=... new=... packets=1 bytes=2"
@@ -415,7 +445,7 @@ mod tests {
         let (f, r) = step(10.0, 1_250_000);
         assert_eq!((f.total, f.hw, f.part, f.sw, f.slow), (5, 1, 3, 1, 0));
         assert_eq!(r.unwrap(), PathRates { hw: 1.0, part: 2.0, sw: 1.0, slow: 0.0 });
-        assert!(connections_json(&f.conns, Some(Path::Part), "", 9).contains(r#""path":"part""#));
+        assert!(connections_json(&f.conns, Some(Path::Part), "", 9, None).contains(r#""path":"part""#));
     }
 
     #[test]
@@ -425,7 +455,7 @@ mod tests {
              ipv4     2 tcp      6 src=192.168.1.10 dst=1.1.1.1 sport=5000 dport=443 src=1.1.1.1 dst=9.9.9.9 sport=443 dport=5000 [HW_OFFLOAD] mark=0 use=3\n\
              ipv4     2 icmp     1 29 src=192.168.1.10 dst=8.8.8.8 type=8 code=0 id=7 src=8.8.8.8 dst=192.168.1.10 type=0 code=0 id=7 mark=0 use=1\n",
         );
-        let get = |p, q: &str, n| serde_json::from_str::<serde_json::Value>(&connections_json(&f.conns, p, q, n)).unwrap();
+        let get = |p, q: &str, n| serde_json::from_str::<serde_json::Value>(&connections_json(&f.conns, p, q, n, None)).unwrap();
         assert_eq!(get(None, "", 2)["matching"], 3);
         assert_eq!(get(None, "", 2)["items"].as_array().unwrap().len(), 2);
         let hw = get(Some(Path::Hw), "", 9);
@@ -433,6 +463,19 @@ mod tests {
         assert!(hw["items"][0]["bytes"].is_null() && hw["items"][0]["state"].is_null());
         assert_eq!(get(Some(Path::Slow), "established", 9)["items"][0]["state"], "ESTABLISHED");
         assert_eq!(get(None, "192.168.1.10", 9)["matching"], 2);
+    }
+
+    #[test]
+    fn connections_are_found_by_name() {
+        let line = |dst: &str| format!("ipv4 2 tcp 6 src=192.168.1.9 dst={dst} sport=5 dport=443 src={dst} dst=9.9.9.9 sport=443 dport=5 mark=0 use=1\n");
+        let f = parse_conntrack(&["203.0.113.5", "198.51.100.5", "10.0.0.1"].map(line).concat());
+        let names = Names::demo();
+        let get = |q: &str, n| serde_json::from_str::<serde_json::Value>(&connections_json(&f.conns, None, q, 9, n)).unwrap();
+        let r = get("WWW5.example", Some(&names));
+        assert_eq!((&r["matching"], &r["items"][0]["dst"], &r["items"][0]["dst_name"], &r["items"][0]["dst_name_reverse"]), (&1.into(), &"203.0.113.5:443".into(), &"www5.example.com".into(), &false.into()));
+        assert_eq!(get("deploy.static", Some(&names))["items"][0]["dst_name_reverse"], true);
+        assert!(get("10.0.0.1", Some(&names))["items"][0].get("dst_name").is_none());
+        assert_eq!((&get("www5", None)["matching"], &get("", None)["names"]), (&0.into(), &false.into()));
     }
 
     #[test]

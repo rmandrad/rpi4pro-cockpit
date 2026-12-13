@@ -53,6 +53,9 @@ USAGE: rpi4pro-cockpit [OPTIONS]
                     give it, so amps and watts assume 10 until this is set
   --offload-debugfs also read ppe*/bind and wed*/txinfo. CHANGES ACCOUNTING: the PPE counters are
                     read-to-clear, so conntrack misses the bytes read here
+  --resolve         name the far end of connections with systemd-resolved: the name that was looked
+                    up, else the reverse name. SHOWS WHICH SITES ARE VISITED to anyone who can
+                    open the page, and sends reverse lookups for the connections on it
   --hostapd-cli P   hostapd_cli binary (default: hostapd_cli); used for DFS state
   --hostapd-ctrl D  hostapd control socket directory (hostapd_cli -p D)
 
@@ -85,6 +88,7 @@ struct Args {
     json: bool,
     shunt_mohm: Option<f64>,
     offload_debugfs: bool,
+    resolve: bool,
     netlink: bool,
     kmsg: bool,
     history_file: Option<String>,
@@ -133,6 +137,7 @@ fn parse_args() -> Result<Args, String> {
         json: false,
         shunt_mohm: None,
         offload_debugfs: false,
+        resolve: false,
         netlink: true,
         kmsg: true,
         history_file: None,
@@ -179,6 +184,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--demo" => a.demo = true,
             "--offload-debugfs" => a.offload_debugfs = true,
+            "--resolve" => a.resolve = true,
             "--shunt-mohm" => {
                 let r: f64 = val("--shunt-mohm")?.parse().map_err(|_| "bad --shunt-mohm")?;
                 if !(r > 0.0 && r.is_finite()) {
@@ -371,7 +377,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let board_cfg = board::BoardCfg { demo: a.demo, offload_debugfs: a.offload_debugfs, shunt_mohm: a.shunt_mohm };
+    let board_cfg = board::BoardCfg { demo: a.demo, offload_debugfs: a.offload_debugfs, shunt_mohm: a.shunt_mohm, resolve: a.resolve };
     if a.check {
         let board_ok = board::check::run(board_cfg);
         let wifi = check::run(&check::CheckCfg {

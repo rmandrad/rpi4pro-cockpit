@@ -134,7 +134,7 @@ table.heat td.nd { background: repeating-linear-gradient(45deg, var(--line) 0 2p
 .days .d:hover { outline: 1px solid var(--muted); }
 .dlab { display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px; }
 input[type="search"] { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 260px; max-width: 100%; }
-#conns { margin-top: 8px; } #connMore { margin-top: 10px; }
+#conns { margin-top: 8px; } #conns .host { max-width: 320px; overflow: hidden; text-overflow: ellipsis; } #connMore { margin-top: 10px; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .pick button { border-color: var(--line); color: var(--fg); padding: 3px 12px; } .pick button:hover { background: var(--bg); color: var(--fg); border-color: var(--accent); }
 .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -1670,11 +1670,12 @@ async function loadConns(force) {
   connAt = Date.now();
   const seq = ++connSeq, r = await (await fetch(`/api/connections?path=${connPath}&limit=${connLimit}&q=${encodeURIComponent($("connQ").value)}`, {cache: "no-store"})).json();
   if (seq !== connSeq) return;   // a newer request is under way
+  $("connQ").placeholder = r.names ? "address, name, port or state" : "address, port, protocol or state";
   const f = board?.offload.flows, unc = board?.offload.counted === false;
   $("conns").innerHTML = !r.items.length ? `<tr><td class="muted">${f ? "no matching connections" : "connection table not readable (needs root and nf_conntrack)"}</td></tr>`
     : `<tr><th>Path</th><th>From</th><th>To</th><th>Protocol</th><th>State</th><th class="num">Now</th><th class="num">Volume</th><th class="num">Packets</th></tr>` + r.items.map(c => {
       const blind = unc && c.path !== "slow", num = (v, s) => `<td class="num">${v == null || blind ? "–" : s(v)}</td>`;
-      return `<tr><td><i class="sw" style="background:var(${PATH_COLOR[c.path]})"></i> ${esc(PATHS.find(p => p[0] === c.path)[1])}</td><td>${esc(c.src)}</td><td>${esc(c.dst)}</td><td>${esc(c.proto)}</td><td>${esc(c.state || "–")}</td>
+      return `<tr><td><i class="sw" style="background:var(${PATH_COLOR[c.path]})"></i> ${esc(PATHS.find(p => p[0] === c.path)[1])}</td><td>${esc(c.src)}</td><td>${esc(c.dst)}${c.dst_name ? `<div class="muted host" title="${esc(c.dst_name)}${c.dst_name_reverse ? " (reverse lookup: whose server it is, not the site)" : " (latest name looked up with this address; sites can share one)"}">${esc(c.dst_name)}</div>` : ""}</td><td>${esc(c.proto)}</td><td>${esc(c.state || "–")}</td>
         ${num(c.mbps, v => esc(fmtRate(v)))}${num(c.bytes, v => esc(fmtVol(v / 1e6)))}${num(c.packets, v => v)}</tr>`; }).join("");
   $("connNote").textContent = `${r.items.length} of ${r.matching}, ${f?.accounting ? "busiest first" : "no volumes: accounting is off"}`;
   $("connMore").hidden = r.items.length >= r.matching;

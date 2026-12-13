@@ -14,6 +14,7 @@ pub mod nft;
 pub mod offload;
 pub mod ports;
 pub mod reach;
+pub mod resolve;
 pub mod sensors;
 pub mod soc;
 pub mod tc;
@@ -69,6 +70,8 @@ pub struct BoardCfg {
     pub demo: bool,
     pub offload_debugfs: bool,
     pub shunt_mohm: Option<f64>,
+    /// name the far end of connections, see `resolve`
+    pub resolve: bool,
 }
 
 /// Reads the real hardware; keeps the results of the slow sources between their turns.
@@ -261,6 +264,7 @@ impl View {
 pub struct Board {
     json: Mutex<Arc<String>>,
     conns: Mutex<Arc<Vec<offload::Conn>>>,
+    names: Option<Arc<resolve::Names>>,
 }
 
 enum Feed {
@@ -294,7 +298,8 @@ pub fn sample_twice(cfg: BoardCfg, gap: Duration) -> BoardState {
 
 impl Board {
     pub fn start(cfg: BoardCfg, interval: f64, col: Arc<Collector>, log: Arc<EventLog>) -> Arc<Self> {
-        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())), conns: Default::default() });
+        let names = cfg.resolve.then(|| if cfg.demo { resolve::Names::demo() } else { resolve::Names::start(log.clone()) });
+        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())), conns: Default::default(), names });
         let out = me.clone();
         std::thread::Builder::new()
             .name("board".into())
@@ -328,7 +333,7 @@ impl Board {
 
     pub fn connections(&self, path: Option<offload::Path>, query: &str, limit: usize) -> String {
         let c = self.conns.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        offload::connections_json(&c, path, query, limit)
+        offload::connections_json(&c, path, query, limit, self.names.as_deref())
     }
 
     pub fn json(&self) -> Arc<String> {

@@ -176,6 +176,7 @@ All options of mt7996app plus:
 |---|---|
 | `--shunt-mohm R` | Value of the INA226 current shunt, for boards where that chip works (see Known limits). The device tree does not give it, so 10 mΩ is assumed. Compare with a power meter once: `R = 10 x shown watts / real watts`. |
 | `--offload-debugfs` | Also read `ppe*/bind` and `wed*/txinfo`. **This changes accounting**: the PPE counters clear when read and the driver takes its flow statistics from the same counters, so conntrack loses the bytes read here. Flow counts do not need it; they come from conntrack's `[HW_OFFLOAD]` flag. |
+| `--resolve` | Show names for the "To" side of connections, see [Connection names](#connection-names). Off by default: anyone who can open the page then sees which sites are visited. |
 
 Environment variables are `COCKPIT_LISTEN`, `COCKPIT_BIND`, `COCKPIT_PORT` and `COCKPIT_TOKEN`. The rest is in `--help`.
 
@@ -213,6 +214,25 @@ Three counters that are easy to mix up:
 - **nftables rules**: offloaded packets skip the chains, so a `forward` rule counts only what the CPU still handles.
   These are shown next to the PPE, never added to it. If the rule with `flow add` keeps a high rate, connections are not being offloaded.
 
+### Connection names
+
+With `--resolve`, names come from systemd-resolved on the router (252 or newer; run as root):
+
+- The name somebody looked up, from its monitor socket (the one behind `resolvectl monitor`) and, at the start, its cache.
+- Else the reverse name, looked up for the connections on the page only. For a CDN it says whose server it is, not which
+  site: `88.221.87.193` is `a88-221-87-193.deploy.static.akamaitechnologies.com`.
+
+resolved has to answer the clients' lookups. It listens only on the router itself unless told otherwise in
+`/etc/systemd/resolved.conf`, and DHCP must hand out that address as DNS server:
+
+```
+[Resolve]
+DNSStubListenerExtra=192.168.1.1
+```
+
+A name is a best guess: sites share addresses and the monitor does not say who asked, so the latest lookup wins. Clients
+that use DNS over HTTPS or another DNS server get reverse names only.
+
 ## Known limits
 
 - No power figures on the page: the INA226 in the device tree does not answer on the R4 Pro 8X this was run on
@@ -235,7 +255,7 @@ Three counters that are easy to mix up:
 ## Code
 
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
-`GET /api/connections?path=hw|part|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
+`GET /api/connections?path=hw|part|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000), with `--resolve` also `dst_name` and `dst_name_reverse`.
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
 Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `tc:*`, `clients:*` and `flows:fill`.
 
