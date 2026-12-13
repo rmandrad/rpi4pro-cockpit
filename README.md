@@ -6,11 +6,15 @@ the board.
 
 | Tab | Shows |
 |---|---|
-| **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, charts from 10 min to 1 year, event log |
+| **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, event log |
 | **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
 | **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
 | **Wi-Fi history** | traffic by band or station, connection times, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
 | **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
+
+Overview, Ports and System have a **Now | History** switch. History works like the Wi-Fi one: 6 h to 1 year, averages or
+peaks, the figures of the period, the busy hours of the week and the volume per day, with link changes, health warnings and
+restarts marked on the charts. `#ports/history` in the address opens it directly.
 
 The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
 
@@ -29,9 +33,17 @@ All taken in `--demo` mode; every device, address and number in them is made up.
   <img src="docs/screenshots/overview-dark.png" alt="Overview, dark theme" width="49%">
 </p>
 
+History: traffic, load, temperatures, fan and connections:
+
+![Overview, 7 days](docs/screenshots/overview-history.png)
+
 ### Ports
 
 ![Ports grouped by switch, the traffic of the selected port, its details and the SFP cages](docs/screenshots/ports.png)
+
+History of one port, the SFP light levels and all ports side by side:
+
+![Ports, 24 hours](docs/screenshots/ports-history.png)
 
 ### Wi-Fi
 
@@ -78,6 +90,10 @@ Every tracked connection, by path (hardware, software flow table, normal stack),
 Slots, storage, cores, board, sensors and USB:
 
 ![System tab, hardware half](docs/screenshots/system-hardware.png)
+
+History: traffic and connections by path, temperatures, CPU:
+
+![System, 7 days](docs/screenshots/system-history.png)
 
 ### On a phone
 

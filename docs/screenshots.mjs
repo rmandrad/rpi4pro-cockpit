@@ -17,13 +17,15 @@ ws.onmessage = m => {
 const cdp = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({id, method, params})); });
 const js = async e => (await cdp("Runtime.evaluate", {expression: e, returnByValue: true})).result?.value;
 await cdp("Runtime.enable"); await cdp("Log.enable"); await cdp("Page.enable");
-// [file, tab, {from, to: selectors that bound the picture, act: script, dark, width, range, hist, hover}]
+// [file, tab, {from, to: selectors that bound the picture, act: script, dark, width, range (of the Now side), board / hist (choices of the board / Wi-Fi history), hover}]
 const card = t => `[...document.querySelectorAll("section,.card")].find(e => e.offsetParent && e.querySelector(":scope > h2")?.textContent.startsWith("${t}"))`;
 const shots = [
-  ["overview", "overview", {range: 2}],
-  ["overview-dark", "overview", {range: 2, dark: 1}],
-  ["overview-phone", "overview", {range: 2, width: 400, max: 1500}],
-  ["ports", "ports", {range: 2}],
+  ["overview", "overview", {range: 1}],
+  ["overview-dark", "overview", {range: 1, dark: 1}],
+  ["overview-phone", "overview", {range: 1, width: 400, max: 1500}],
+  ["overview-history", "overview/history", {board: {range: 2, peaks: true}}],
+  ["ports", "ports", {range: 1}],
+  ["ports-history", "ports/history", {board: {range: 1, peaks: true}}],
   ["wifi", "live", {to: card("Stations")}],
   ["wifi-station", "live", {act: `document.querySelector("tr.sta").click()`, from: card("Stations"), to: card("Stations")}],
   ["wifi-planner", "live", {from: card("Channel planner"), to: card("Channel planner")}],
@@ -31,9 +33,10 @@ const shots = [
   ["wifi-history", "history", {hist: {range: 2, group: "sta", peaks: true}, max: 1500}],
   ["wifi-history-band", "history", {hist: {range: 2, group: "band", peaks: true}, hover: 1, max: 700}],
   ["wifi-history-patterns", "history", {hist: {range: 2, group: "band", peaks: true}, from: card("Channel load")}],
-  ["system-offload", "system", {range: 2, to: `document.getElementById("offl")`}],
+  ["system-offload", "system", {range: 1, to: `document.getElementById("offl")`}],
   ["system-connections", "system", {act: `document.querySelector("#connPath [data-path=hw]").click()`, from: card("Connections"), to: card("Connections"), max: 900}],
-  ["system-hardware", "system", {range: 2, from: card("Expansion slots")}],
+  ["system-hardware", "system", {range: 1, from: card("Expansion slots")}],
+  ["system-history", "system/history", {board: {range: 2, peaks: true}}],
 ];
 for (const [file, tab, o] of shots) {
   if (only.length && !only.includes(file)) continue;
@@ -41,7 +44,7 @@ for (const [file, tab, o] of shots) {
   await cdp("Emulation.setDeviceMetricsOverride", {width, height: 900, deviceScaleFactor: 1, mobile: width < 500});
   await cdp("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: o.dark ? "dark" : "light"}]});
   await cdp("Page.navigate", {url: base + "/?a"}); await sleep(500);
-  await js(`localStorage.setItem("cockpit:range", ${o.range || 0}); localStorage.setItem("cockpit:ui:history", ${JSON.stringify(JSON.stringify(o.hist || {}))})`);
+  await js(`localStorage.setItem("cockpit:range", ${o.range || 0}); localStorage.setItem("cockpit:ui:board", ${JSON.stringify(JSON.stringify(o.board || {}))}); localStorage.setItem("cockpit:ui:history", ${JSON.stringify(JSON.stringify(o.hist || {}))})`);
   await cdp("Page.navigate", {url: `${base}/?${file}#${tab}`}); await sleep(4500);
   if (o.act) { await js(o.act); await sleep(2500); }
   const box = JSON.parse(await js(`(() => { const a = ${o.from || "null"}, b = ${o.to || "null"}, y = scrollY;
