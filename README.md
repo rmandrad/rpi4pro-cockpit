@@ -88,7 +88,7 @@ Offload: traffic by path, flowtables, nftables counters, tc queues, WED and cryp
 
 ![System tab, offload half](docs/screenshots/system-offload.png)
 
-Every tracked connection, by path (hardware, partly hardware, software flow table, normal stack), busiest first, with a filter:
+Every tracked connection, by path (hardware, partly hardware, software flow table, normal stack), busiest first, with a filter. The names need [`--resolve`](#connection-names):
 
 ![Connections offloaded to hardware](docs/screenshots/system-connections.png)
 

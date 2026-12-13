@@ -4,7 +4,7 @@ All data is made up. To retake the pictures:
 
   rpi4pro-cockpit --demo &                               # let it run for a few seconds
   docs/demo-history.py http://127.0.0.1:8996 > history.json
-  rpi4pro-cockpit --demo --history-file history.json &   # instead of the first; wait 10 min to fill the live charts
+  rpi4pro-cockpit --demo --resolve --history-file history.json &   # instead of the first; wait 10 min to fill the live charts
   node docs/screenshots.mjs http://127.0.0.1:8996 docs/screenshots
 """
 import json, math, random, sys, time, urllib.request, zlib
