@@ -43,7 +43,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .bar > i { display: block; height: 100%; background: var(--accent); }
 .bar.stack { display: flex; margin-top: 4px; } .bar.stack > i { flex: none; }
 .busy { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; font-size: 13px; }
-.busy > span:first-child { color: var(--muted); }
+.busy > span:first-child { color: var(--muted); overflow-wrap: anywhere; } .busy > span:last-child { white-space: nowrap; margin-left: 10px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -201,6 +201,9 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
     <section class="card"><h2>nftables counters <span class="muted" style="text-transform:none">(firewall rules)</span></h2>
       <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above. Named counters, and rules with a comment, also have a history.</p>
       <div class="scroll"><table id="nftc"></table></div></section>
+    <section class="card"><h2>Queues and filters <span class="muted" style="text-transform:none">(tc)</span></h2>
+      <p class="muted" style="margin:0 0 6px;font-size:12px">Offloaded connections skip these queues too. What passes here was sent by the CPU: the closer a port's queue is to the rate of the port itself, the less of its traffic is offloaded. Rates are averages over 10 s.</p>
+      <div id="tcBox"></div></section>
     <section><h2>Other engines</h2><div id="offl" class="grid"></div></section>
     <section class="card"><h2>Connections</h2>
       <div class="bar-row"><div id="connPath" class="seg" role="group" aria-label="Path"></div>
@@ -1501,6 +1504,8 @@ function foundSeries(keys, view, re, make, what) {
   what.more = top ? all.length - NSLOT : 0;
   return all.filter(k => !top || top.has(k)).map((k, i) => ({key: k, ...make(k), color: "--s" + (i + 1)}));
 }
+const tcLabel = k => { const d = k.split(":").slice(1, -1).join(":"), p = board?.ports?.find(x => x.name === d); return {label: p?.title ? `${d} (${p.title})` : d}; };
+const fmtKB = v => v >= 1000 ? trimZ((v / 1000).toFixed(1)) + " MB" : trimZ((+v).toFixed(v < 10 ? 1 : 0)) + " kB";
 const sysView = () => histories.system, nftLabel = k => k.split("|").slice(1).join("|").replace(/^!fw4: /, "");
 const moreNote = (o, text) => text + (o.more ? `; ${o.more} quieter ones not shown` : "");
 const foundChart = (re, note, make, o) => { const what = {}; return {optional: true, ...o, note: () => moreNote(what, note), series: k => foundSeries(k, sysView, re, make, what)}; };
@@ -1517,7 +1522,9 @@ const histories = {
     {title: "Connection table", note: () => board?.offload.conntrack_max ? `share of its ${board.offload.conntrack_max} entries in use` : "", fmt: fmtPct, bounds: a => [0, Math.min(100, niceMax(Math.max(0, ...finite(a.flat())), 5))], series: one("flows:fill", "In use"), marks: healthMark},
     foundChart(/^disk:/, "reads and writes", k => { const [, d, w] = k.split(":"); return {label: `${d} ${w}`}; }, {title: "Storage", fmt: fmtMBs, figures: FIG.bytes, bounds: zeroUp(.1)}),
     foundChart(/^nft:[^/|]+\|/, "nftables", k => ({label: nftLabel(k), scale: .001}), {title: "Named counters", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(.1)}),
-    foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules with a comment, packets per minute", k => ({label: `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)})],
+    foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules with a comment, packets per minute", k => ({label: `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
+    foundChart(/^tc:.*:drop$/, "dropped packets per minute", tcLabel, {title: "Queue drops", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
+    foundChart(/^tc:.*:backlog$/, "data waiting to be sent, read every 10 s", tcLabel, {title: "Queue backlog", fmt: fmtKB, bounds: zeroUp(1)})],
     patterns: () => ({part: k => k === "path:hw" ? "tx" : k === "path:sw" || k === "path:slow" ? "rx" : null, marks: healthMark, names: ["hardware", "CPU"], parts: "in hardware (dark) and through the CPU",
       ask: "When is the router busy?", what: "average routed traffic, all paths,"})}),
 };
@@ -1607,6 +1614,7 @@ function renderSystem(b) {
   $("nftc").innerHTML = !cs.length ? `<tr><td class="muted">${nft ? "no counters in the ruleset" : "nftables not readable"}</td></tr>`
     : `<tr><th>Chain</th><th>Rule or counter</th><th class="num">Now</th><th class="num">Volume</th><th class="num">Packets</th></tr>` + cs.slice(0, CMAX).map(c => `<tr><td>${esc(c.table)}${c.chain ? " / " + esc(c.chain) : ""}</td><td style="white-space:normal">${c.chain ? "" : '<span class="muted">named</span> '}${esc(c.text)}${c.offloads ? ' <span class="pill">offloads</span>' : ""}</td>
       <td class="num">${c.mbps != null ? esc(fmtRate(c.mbps)) : "–"}</td><td class="num">${esc(fmtVol(c.bytes / 1e6))}</td><td class="num">${c.packets}</td></tr>`).join("") + (cs.length > CMAX ? `<tr><td colspan="5" class="muted">and ${cs.length - CMAX} quieter ones</td></tr>` : "");
+  renderTc(b);
   renderConnTabs(f);
   $("slots").innerHTML = b.slots.map(s => `<div class="card"><div class="top"><b>${esc(s.title)}</b><span class="muted">${esc(s.controller)}</span></div>${s.devices.length ? kv([...s.devices.map(d => [d.class, `${esc(d.id)} <span class="muted">${esc(d.driver || "no driver")}</span>`]),
     ["Link", `<span class="${s.degraded ? "sig-mid" : ""}">${fmt(s.speed_gt, 1)} GT/s x${s.width ?? "?"}</span>${s.degraded ? ` <span class="muted">(could be ${fmt(s.best_speed_gt, 1)} x${s.best_width})</span>` : ""}`], ["Corrected errors", s.aer_correctable || null], ["Uncorrected errors", s.aer_fatal || null]]) : `<div class="muted">${s.enabled ? "empty" : "empty or controller off"}</div>`}</div>`).join("");
@@ -1619,6 +1627,31 @@ function renderSystem(b) {
   $("stor").innerHTML = b.disks.map(x => `<div class="card"><div class="top"><b>${esc(x.name)}</b><span class="muted">${esc(x.model)}</span></div>${kv([["Size", fmt(x.size_gb, 1, " GB")], ["Read / write", x.mb_s_read != null ? `${fmt(x.mb_s_read, 1)} / ${fmt(x.mb_s_write, 1)} MB/s` : null], ["Rated life used", x.life_used_pct != null ? `up to ${x.life_used_pct} %` : null]])}</div>`).join("")
     + b.ubi.map(u => `<div class="card"><div class="top"><b>${esc(u.name)}</b><span class="muted">SPI NAND</span></div>${kv([["Free blocks", `${u.free_blocks} of ${u.total_blocks}`], ["Bad blocks", `${u.bad_blocks} <span class="muted">(${u.reserved_for_bad} spare)</span>`], ["Highest erase count", u.max_erase_count]])}</div>`).join("")
     + (b.mounts.length ? `<div class="card"><b>File systems</b>${b.mounts.map(x => `<div class="busy"><span>${esc(x.at)} <span class="muted">${esc(x.fs)}${x.read_only ? ", read-only" : ""}</span></span><span>${fmt(x.used_pct, 0, " %")} of ${esc(fmtVol(x.size_mb))}</span></div>${meter(x.used_pct, loadCls(x.used_pct))}`).join("")}</div>` : "");
+}
+
+/** Queues by interface with the ones below a multi-queue root folded into it, then classes and filters where there are any. */
+function renderTc(b) {
+  const t = b.tc, box = $("tcBox");
+  if (!t) { box.innerHTML = `<div class="muted">tc not readable. ${esc(b.tc_error || "")}</div>`; return; }
+  const n = v => `<td class="num">${v ?? "–"}</td>`, big = x => x.toLocaleString("en").replace(/,/g, " ");
+  const cells = x => n(x.mbps != null ? esc(fmtRate(x.mbps)) : null) + n(esc(fmtVol(x.bytes / 1e6))) + n(x.drops ? `<span class="${x.drop_pm > 0 ? "sig-mid" : ""}">${big(x.drops)}</span>` : 0) + n(x.qlen ? `${big(x.qlen)} <span class="muted">(${esc(fmtVol(x.backlog / 1e6))})</span>` : 0);
+  const heads = `<th class="num">Now</th><th class="num">Volume</th><th class="num">Drops</th><th class="num">Waiting packets</th>`;
+  const title = d => { const p = b.ports.find(x => x.name === d); return esc(d) + (p?.title ? ` <span class="muted">${esc(p.title)}</span>` : ""); };
+  const hooks = q => q.kind === "clsact" || q.kind === "ingress", rows = [];
+  for (const q of t.qdiscs) {
+    if (hooks(q)) continue;
+    const kids = q.kind === "mq" ? t.qdiscs.filter(x => x.dev === q.dev && !x.root && !hooks(x)) : [];
+    if (!q.root && t.qdiscs.some(x => x.dev === q.dev && x.kind === "mq")) continue;
+    const kinds = [...new Set(kids.map(k => k.kind))].map(k => `${kids.filter(x => x.kind === k).length} × ${k}`).join(", "), marked = kids.reduce((a, k) => a + (k.marked || 0), q.marked || 0);
+    rows.push(`<tr><td>${q.root ? title(q.dev) : `<span class="muted">${esc(q.dev)} class ${esc(q.parent || "?")}</span>`}</td><td title="${esc(q.setup || kids[0]?.setup || "")}">${esc(q.kind)}${kinds ? ` <span class="muted">(${esc(kinds)})</span>` : ""}</td>${cells(q)}${n(marked ? big(marked) : 0)}${n(!q.root ? "" : q.dev_mbps != null ? esc(fmtRate(q.dev_mbps)) : null)}</tr>`);
+  }
+  let h = rows.length ? `<div class="scroll"><table><tr><th>Interface</th><th>Queue</th>${heads}<th class="num">Marked (ECN)</th><th class="num">Port sends now</th></tr>${rows.join("")}</table></div>` : '<div class="muted">No interface has a queue.</div>';
+  if (t.classes.length) h += `<div class="pt" style="margin-top:14px"><b>Shaping classes</b></div><div class="scroll"><table><tr><th>Interface</th><th>Class</th><th class="num">Guaranteed</th><th class="num">At most</th>${heads}</tr>`
+    + t.classes.slice().sort((x, y) => x.dev.localeCompare(y.dev) || x.handle.localeCompare(y.handle, undefined, {numeric: true})).map(c => `<tr><td>${esc(c.dev)}</td><td>${esc(c.handle)} <span class="muted">${esc(c.kind)}${c.parent ? " in " + esc(c.parent) : ""}</span></td>${n(c.rate_mbps != null ? esc(fmtRate(c.rate_mbps)) : null)}${n(c.ceil_mbps != null ? esc(fmtRate(c.ceil_mbps)) : null)}${cells(c)}</tr>`).join("") + "</table></div>";
+  const FMAX = 25;
+  if (t.filters.length) h += `<div class="pt" style="margin-top:14px"><b>Filters</b></div><div class="scroll"><table><tr><th>Interface</th><th>Where</th><th>Matches</th><th>Action</th><th>In hardware</th><th class="num">Packets</th><th class="num">Volume</th></tr>`
+    + t.filters.slice(0, FMAX).map(f => `<tr><td>${esc(f.dev)}</td><td>${esc(f.hook)} <span class="muted">${esc(f.kind)} ${f.pref}</span></td><td style="white-space:normal;min-width:170px">${esc(f.matches || f.protocol)}</td><td>${esc(f.action || "–")}</td><td>${f.in_hw == null ? "–" : f.in_hw ? "yes" : "no"}</td>${n(f.st ? big(f.st.packets) : null)}${n(f.st ? esc(fmtVol(f.st.bytes / 1e6)) : null)}</tr>`).join("") + (t.filters.length > FMAX ? `<tr><td colspan="7" class="muted">and ${t.filters.length - FMAX} more</td></tr>` : "") + "</table></div>";
+  box.innerHTML = h;
 }
 
 // ---- conntrack entries by path; the daemon reads the table every 10 s

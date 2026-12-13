@@ -15,6 +15,7 @@ pub mod offload;
 pub mod ports;
 pub mod sensors;
 pub mod soc;
+pub mod tc;
 
 use crate::collector::{now_ts, Collector};
 use crate::events::EventLog;
@@ -52,6 +53,9 @@ pub struct BoardState {
     pub mounts: Vec<io::Mount>,
     pub clock: io::Clock,
     pub offload: offload::Offload,
+    /// queues, classes and filters; `None` with `tc_error` when tc does not answer
+    pub tc: Option<tc::Tc>,
+    pub tc_error: Option<String>,
     pub offload_debugfs: bool,
     pub health: Vec<health::Finding>,
     /// kept out of `offload.flows` so that copying a sample does not copy every connection
@@ -76,6 +80,7 @@ struct Sampler {
     cages: ports::CageReader,
     disks: io::DiskReader,
     offload: offload::OffloadReader,
+    tc: tc::TcReader,
     last_slow: Option<f64>,
     cur: BoardState,
 }
@@ -93,6 +98,7 @@ impl Sampler {
             cages: Default::default(),
             disks: Default::default(),
             offload: Default::default(),
+            tc: Default::default(),
             last_slow: None,
             cur,
         }
@@ -124,6 +130,10 @@ impl Sampler {
             s.mounts = io::mounts(fs);
             s.clock = io::clock(fs, now);
             s.offload = self.offload.read(fs, self.cfg.offload_debugfs, now);
+            (s.tc, s.tc_error) = match self.tc.read(fs, now) {
+                Ok(t) => (t, None),
+                Err(e) => (None, Some(e)),
+            };
             s.conns = Arc::new(s.offload.flows.as_mut().map(|f| std::mem::take(&mut f.conns)).unwrap_or_default());
         }
         s.health = health::judge(s);
@@ -191,6 +201,9 @@ fn long_series(s: &BoardState) -> Vec<(String, f64)> {
     }
     if let Some(n) = &s.offload.nft {
         v.extend(nft::history(n));
+    }
+    if let Some(t) = &s.tc {
+        v.extend(tc::history(t));
     }
     v
 }
@@ -366,7 +379,7 @@ mod tests {
         d.sample(1_700_000_000.0);
         let v: HashMap<String, f64> = long_series(&d.sample(1_700_000_002.0)).into_iter().collect();
         assert_eq!((v["port:eth1:up"], v["port:lan4:up"]), (1.0, 0.0));
-        for k in ["port:eth1:err", "port:lan3:drop", "disk:mmcblk0:write", "disk:nvme0n1:read", "flows:fill", "nft:inet fw4|guest_in", "nft:inet fw4/input_wan|syn flood"] {
+        for k in ["port:eth1:err", "port:lan3:drop", "disk:mmcblk0:write", "disk:nvme0n1:read", "flows:fill", "tc:eth1:drop", "tc:eth2:backlog", "nft:inet fw4|guest_in", "nft:inet fw4/input_wan|syn flood"] {
             assert!(v.contains_key(k), "{k} missing: {:?}", v.keys());
         }
         assert!(v["flows:fill"] > 0.0 && v["flows:fill"] < 100.0);

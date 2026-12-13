@@ -91,7 +91,7 @@ impl Demo {
                     ..Default::default()
                 }
             })
-            .collect();
+            .collect::<Vec<_>>();
 
         let chip = |id: &str, label: &str, temp: f64| sensors::Chip { id: id.into(), label: label.into(), temp: Some(r1(temp)), ..Default::default() };
         let mut sfp = chip("sfp2", "SFP2 module (WAN)", 41.0 + 3.0 * wob(t, 8.0));
@@ -111,8 +111,52 @@ impl Demo {
             ..Default::default()
         };
         let conns = (0..hw + 64 + 210).map(|i| demo_conn(i, if i < hw { offload::Path::Hw } else if i < hw + 64 { offload::Path::Sw } else { offload::Path::Slow }, t)).collect();
+        // multi-queue ports as mtk_eth_soc sets them up, a shaped guest network and a filter
+        let st = |bytes: f64, drops: u64, qlen: u64, mbps: f64, drop_pm: f64| tc::Stats {
+            bytes: bytes as u64,
+            packets: (bytes / 1100.0) as u64,
+            drops,
+            overlimits: 0,
+            requeues: 40,
+            backlog: qlen * 1400,
+            qlen,
+            mbps: (dt > 0.0).then_some((mbps * 1e3).round() / 1e3),
+            drop_pm: (dt > 0.0).then_some(r1(drop_pm)),
+        };
+        let mut qdiscs = vec![];
+        for (dev, share, seed) in [("eth1", wan * 0.004, 30.0), ("eth2", wan * 0.02, 31.0), ("eth0", 0.2, 32.0)] {
+            let (drops, qlen) = (if dev == "eth2" { 5_210 + (t / 6.0) as u64 } else { 12 }, if dev == "eth2" { (14.0 * wob(t, seed)) as u64 } else { 0 });
+            let pm = if dev == "eth2" { 20.0 * wob(t, seed) } else { 0.0 };
+            qdiscs.push(tc::Qdisc { dev: dev.into(), kind: "mq".into(), handle: "0:".into(), root: true, dev_mbps: ports.iter().find(|p: &&ports::Port| p.name == dev).and_then(|p| p.mbps_tx), st: st(6e9 + share * t * 125e3, drops, qlen, share, pm), ..Default::default() });
+            for i in 1..=16u64 {
+                let one = i == 1;
+                qdiscs.push(tc::Qdisc {
+                    dev: dev.into(),
+                    kind: "fq_codel".into(),
+                    handle: "0:".into(),
+                    parent: Some(format!(":{i:x}")),
+                    setup: "target 5 ms, limit 10240 packets".into(),
+                    marked: Some(if one { 310 } else { 0 }),
+                    st: if one { st(6e9 + share * t * 125e3, drops, qlen, share, pm) } else { Default::default() },
+                    ..Default::default()
+                });
+            }
+        }
+        let guest = 18.0 * wob(t, 33.0);
+        qdiscs.push(tc::Qdisc { dev: "wlan1".into(), kind: "htb".into(), handle: "1:".into(), root: true, setup: "default class 20".into(), st: st(9e8 + guest * t * 125e3, 88, 3, guest, 1.5 * wob(t, 34.0)), ..Default::default() });
+        qdiscs.push(tc::Qdisc { dev: "eth1".into(), kind: "clsact".into(), handle: "ffff:".into(), parent: Some("ffff:fff1".into()), st: st(8e9, 0, 0, 4.0, 0.0), ..Default::default() });
+        let class = |h: &str, parent: Option<&str>, rate: f64, part: f64| tc::Class { dev: "wlan1".into(), kind: "htb".into(), handle: h.into(), parent: parent.map(Into::into), rate_mbps: Some(rate), ceil_mbps: Some(50.0), st: st((9e8 + guest * t * 125e3) * part, (88.0 * part) as u64, 0, guest * part, 0.0) };
+        let tc = tc::Tc {
+            qdiscs,
+            classes: vec![class("1:1", None, 50.0, 1.0), class("1:10", Some("1:1"), 10.0, 0.1), class("1:20", Some("1:1"), 40.0, 0.9)],
+            filters: vec![
+                tc::Filter { dev: "eth1".into(), hook: "ingress".into(), kind: "flower".into(), pref: 5, protocol: "ip".into(), matches: "eth_type ipv4, ip_proto udp, dst_port 1900".into(), action: "drop".into(), in_hw: Some(false), st: Some(st(61_000.0, 402, 0, 0.0, 0.0)) },
+                tc::Filter { dev: "wlan1".into(), hook: "1:".into(), kind: "flower".into(), pref: 1, protocol: "ip".into(), matches: "eth_type ipv4, ip_proto udp, dst_port 53".into(), action: "class 1:10".into(), in_hw: Some(false), st: None },
+            ],
+        };
         BoardState {
             ts: now,
+            tc: Some(tc),
             demo: true,
             conns: Arc::new(conns),
             identity: soc::Identity {

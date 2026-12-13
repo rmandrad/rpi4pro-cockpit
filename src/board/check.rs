@@ -45,6 +45,7 @@ pub fn judge(s: &BoardState) -> Vec<(L, String)> {
     need(s.slots.iter().any(|s| s.enabled), format!("PCIe: {}", s.slots.iter().filter(|s| s.enabled).map(|s| format!("{} ({} device(s))", s.title, s.devices.len())).collect::<Vec<_>>().join(", ")), "no PCIe controller recognised");
     need(s.offload.flows.is_some(), format!("flow offload: {} hardware, {} software, {} normal", s.offload.flows.as_ref().map_or(0, |f| f.hw), s.offload.flows.as_ref().map_or(0, |f| f.sw), s.offload.flows.as_ref().map_or(0, |f| f.slow)), "/proc/net/nf_conntrack not readable (run as root, load nf_conntrack)");
     need(s.offload.nft.is_some(), s.offload.nft.as_ref().map_or(String::new(), |n| format!("nftables: {} flowtable(s){}, {} counters", n.flowtables.len(), n.flowtables.iter().map(|f| format!(" [{} @{}: offload {}, counter {}]", f.table, f.name, f.offload, f.counter)).collect::<String>(), n.counters.len())), &format!("nftables not readable: {}", s.offload.nft_error.as_deref().unwrap_or("nft missing")));
+    need(s.tc.is_some(), s.tc.as_ref().map_or(String::new(), |t| format!("tc: {} queues, {} classes, {} filters", t.qdiscs.len(), t.classes.len(), t.filters.len())), &format!("tc not readable: {}", s.tc_error.as_deref().unwrap_or("tc missing")));
     need(s.offload.acct == Some(true), "conntrack accounting is on".into(), "net.netfilter.nf_conntrack_acct is not 1: no traffic by path");
     need(s.offload.crypto.bound, format!("EIP-197: {} algorithms", s.offload.crypto.algs), "EIP-197 driver not bound (modprobe crypto_safexcel; firmware?)");
     for h in &s.health {

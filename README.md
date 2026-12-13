@@ -9,7 +9,7 @@ the board.
 | **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, event log |
 | **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
 | **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
-| **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
+| **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, tc queues, classes and filters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
 
 Every tab has a **Now | History** switch. History covers 6 h to 1 year, as averages or with peaks, with the figures of the
 period, the busy hours of the week and the volume per day; link and channel changes, health warnings and restarts are marked
@@ -20,6 +20,7 @@ on the charts. `#ports/history` in the address opens it directly. Besides what t
 - nftables: **named counters** (traffic) and **rules with a comment** (packets per minute). Other rules have no name that
   survives an edit of the ruleset, so they have no history. At most 32 are recorded, named ones first, and only those that have
   counted something.
+- tc: dropped packets and backlog of each interface's queue
 - Wi-Fi: traffic by band or station, connection times, clients per band, SNR, retries, channel load
 
 The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
@@ -83,7 +84,7 @@ Channel load per link, the busy hours of the week and the volume per day:
 
 ### System
 
-Offload: traffic by path, flowtables, nftables counters, WED and crypto engine:
+Offload: traffic by path, flowtables, nftables counters, tc queues, WED and crypto engine:
 
 ![System tab, offload half](docs/screenshots/system-offload.png)
 
@@ -95,7 +96,7 @@ Slots, storage, cores, board, sensors and USB:
 
 ![System tab, hardware half](docs/screenshots/system-hardware.png)
 
-History: traffic and connections by path, temperatures, CPU, connection table, storage, nftables counters and rules:
+History: traffic and connections by path, temperatures, CPU, connection table, storage, nftables counters and rules, tc queues:
 
 ![System, 7 days](docs/screenshots/system-history.png)
 
@@ -125,7 +126,7 @@ ssh root@<router> rpi4pro-cockpit --check
 `--check` only reads. It lists each source as `OK`, `WARN` (missing) or `FAIL` (a port of the 8X was not recognised),
 then runs the [Wi-Fi checks](docs/wifi.md#first-run-on-hardware---check). `--once [--json]` prints one sample.
 
-The router needs `iw`; `nft`, `hostapd_cli` and `ip` are used when present.
+The router needs `iw`; `nft`, `tc`, `hostapd_cli` and `ip` are used when present.
 
 As a service, with [contrib/rpi4pro-cockpit.service](contrib/rpi4pro-cockpit.service):
 
@@ -192,6 +193,7 @@ connection table, PCIe and storage every 10 s, all on a thread of their own so t
 | 10G PHY, Wi-Fi, NVMe temperatures | hwmon |
 | Connections and traffic by path | `/proc/net/nf_conntrack` (`[HW_OFFLOAD]`, `[OFFLOAD]`); traffic is the growth of its byte counts |
 | Flowtables, rule and named counters | `nft -t list ruleset` as text: nft's JSON leaves out the `offload` and `counter` flags |
+| Queues, classes, filters | `tc -s -j qdisc show`; classes and filters only of interfaces that have them |
 | Driver error counters | `ETHTOOL_GSTATS` |
 
 `debugfs/mtketh` is never touched: even reading a queue there writes a register the driver uses.
@@ -207,6 +209,7 @@ Three counters that are easy to mix up:
   ```
   flowtable ft { hook ingress priority 0; devices = { eth1, lan1 }; flags offload; counter; }
   ```
+- **tc queues**: offloaded packets skip them as well. A port that sends much more than its queue is mostly offloaded.
 - **nftables rules**: offloaded packets skip the chains, so a `forward` rule counts only what the CPU still handles.
   These are shown next to the PPE, never added to it. If the rule with `flow add` keeps a high rate, connections are not being offloaded.
 
@@ -228,7 +231,7 @@ Three counters that are easy to mix up:
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
 `GET /api/connections?path=hw|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
-Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `clients:*` and `flows:fill`.
+Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `tc:*`, `clients:*` and `flows:fill`.
 
 ## License
 
