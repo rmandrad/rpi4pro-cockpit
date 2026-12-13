@@ -22,6 +22,7 @@ use events::EventLog;
 use hostapd::HostapdCfg;
 use model::{Source, State};
 use sources::{DemoSource, RealSource};
+use std::sync::Arc;
 use std::time::Duration;
 
 const HELP: &str = "\
@@ -56,6 +57,9 @@ USAGE: rpi4pro-cockpit [OPTIONS]
   --resolve         name the far end of connections with systemd-resolved: the name that was looked
                     up, else the reverse name. SHOWS WHICH SITES ARE VISITED to anyone who can
                     open the page, and sends reverse lookups for the connections on it
+  --conn-log DIR    keep every finished connection, and the traffic per device and destination,
+                    in files in DIR, for ever. SHOWS WHO WAS CONNECTED TO WHAT to anyone who can
+                    open the page. Saved as often as the history (--history-save)
   --hostapd-cli P   hostapd_cli binary (default: hostapd_cli); used for DFS state
   --hostapd-ctrl D  hostapd control socket directory (hostapd_cli -p D)
 
@@ -89,6 +93,7 @@ struct Args {
     shunt_mohm: Option<f64>,
     offload_debugfs: bool,
     resolve: bool,
+    conn_log: Option<String>,
     netlink: bool,
     kmsg: bool,
     history_file: Option<String>,
@@ -138,6 +143,7 @@ fn parse_args() -> Result<Args, String> {
         shunt_mohm: None,
         offload_debugfs: false,
         resolve: false,
+        conn_log: None,
         netlink: true,
         kmsg: true,
         history_file: None,
@@ -185,6 +191,7 @@ fn parse_args() -> Result<Args, String> {
             "--demo" => a.demo = true,
             "--offload-debugfs" => a.offload_debugfs = true,
             "--resolve" => a.resolve = true,
+            "--conn-log" => a.conn_log = Some(val("--conn-log")?),
             "--shunt-mohm" => {
                 let r: f64 = val("--shunt-mohm")?.parse().map_err(|_| "bad --shunt-mohm")?;
                 if !(r > 0.0 && r.is_finite()) {
@@ -324,8 +331,8 @@ fn save_history(col: &Collector, path: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Load the history file (if any), then save it every `every` seconds and on SIGTERM / SIGINT.
-fn history_persist(col: &std::sync::Arc<Collector>, log: &std::sync::Arc<EventLog>, path: &str, every: f64) {
+/// Load the history file.
+fn history_load(col: &Collector, log: &EventLog, path: &str) {
     match std::fs::read_to_string(path) {
         Ok(j) => match col.restore(&j) {
             Ok(n) => log.push("info", "system", format!("history restored from {path} ({n} series)")),
@@ -334,11 +341,14 @@ fn history_persist(col: &std::sync::Arc<Collector>, log: &std::sync::Arc<EventLo
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log.push("warn", "system", format!("cannot read {path}: {e}")),
     }
+}
+
+/// Save the history and the connection log every `every` seconds and on SIGTERM / SIGINT.
+fn spawn_saver(col: Arc<Collector>, log: Arc<EventLog>, path: Option<String>, conn_log: Option<Arc<board::connlog::ConnLog>>, every: f64) {
     unsafe {
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
     }
-    let (col, log, path) = (col.clone(), log.clone(), path.to_string());
     std::thread::Builder::new()
         .name("history-saver".into())
         .spawn(move || {
@@ -351,14 +361,19 @@ fn history_persist(col: &std::sync::Arc<Collector>, log: &std::sync::Arc<EventLo
                     continue;
                 }
                 last = std::time::Instant::now();
-                match save_history(&col, &path) {
-                    Ok(()) => failing = false,
-                    Err(e) => {
-                        eprintln!("rpi4pro-cockpit: cannot save history to {path}: {e}");
-                        if !failing {
-                            log.push("warn", "system", format!("cannot save history to {path}: {e}"));
+                if let Some(l) = &conn_log {
+                    l.save();
+                }
+                if let Some(path) = &path {
+                    match save_history(&col, path) {
+                        Ok(()) => failing = false,
+                        Err(e) => {
+                            eprintln!("rpi4pro-cockpit: cannot save history to {path}: {e}");
+                            if !failing {
+                                log.push("warn", "system", format!("cannot save history to {path}: {e}"));
+                            }
+                            failing = true;
                         }
-                        failing = true;
                     }
                 }
                 if stop {
@@ -377,7 +392,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let board_cfg = board::BoardCfg { demo: a.demo, offload_debugfs: a.offload_debugfs, shunt_mohm: a.shunt_mohm, resolve: a.resolve };
+    let mut board_cfg = board::BoardCfg { demo: a.demo, offload_debugfs: a.offload_debugfs, shunt_mohm: a.shunt_mohm, resolve: a.resolve, conn_log: None };
     if a.check {
         let board_ok = board::check::run(board_cfg);
         let wifi = check::run(&check::CheckCfg {
@@ -440,8 +455,20 @@ fn main() {
         return;
     }
 
+    if let Some(dir) = &a.conn_log {
+        match board::connlog::ConnLog::open(dir, log.clone()) {
+            Ok(l) => board_cfg.conn_log = Some(l),
+            Err(e) => {
+                eprintln!("rpi4pro-cockpit: --conn-log {dir}: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     if let Some(path) = &a.history_file {
-        history_persist(&col, &log, path, a.history_save);
+        history_load(&col, &log, path);
+    }
+    if a.history_file.is_some() || a.conn_log.is_some() {
+        spawn_saver(col.clone(), log.clone(), a.history_file.clone(), board_cfg.conn_log.clone(), a.history_save);
     }
     col.start();
     let board = board::Board::start(board_cfg, a.interval, col.clone(), log.clone());

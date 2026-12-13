@@ -57,7 +57,7 @@ fn parse_brforward(b: &[u8]) -> Vec<(String, u32)> {
 }
 
 /// `ip -j neigh show`: (address, interface, MAC).
-fn parse_neigh(t: &str) -> Vec<(IpAddr, String, String)> {
+pub(super) fn parse_neigh(t: &str) -> Vec<(IpAddr, String, String)> {
     let v: Vec<serde_json::Value> = serde_json::from_str(t).unwrap_or_default();
     v.iter().filter_map(|n| Some((n["dst"].as_str()?.parse().ok()?, n["dev"].as_str()?.to_string(), n["lladdr"].as_str()?.to_lowercase()))).collect()
 }

@@ -4,7 +4,8 @@ All data is made up. To retake the pictures:
 
   rpi4pro-cockpit --demo &                               # let it run for a few seconds
   docs/demo-history.py http://127.0.0.1:8996 > history.json
-  rpi4pro-cockpit --demo --resolve --history-file history.json &   # instead of the first; wait 10 min to fill the live charts
+  docs/demo-connlog.py connlog
+  rpi4pro-cockpit --demo --resolve --conn-log connlog --history-file history.json &   # instead of the first; wait 10 min to fill the live charts
   node docs/screenshots.mjs http://127.0.0.1:8996 docs/screenshots
 """
 import json, math, random, sys, time, urllib.request, zlib
@@ -21,6 +22,8 @@ for d in board["disks"]:
 for c in board["offload"]["nft"]["counters"]:
     if c["series"]:
         live[c["series"]] = c["ppm"] if c["chain"] else c["mbps"] * 1e3
+        if c["chain"]:
+            live[c["series"].replace("nft:", "nftb:", 1)] = c["mbps"] * 1e3
 for q in board["tc"]["qdiscs"]:
     if q["root"]:
         live |= {f"tc:{q['dev']}:drop": q["drop_pm"] or 0, f"tc:{q['dev']}:backlog": q["backlog"] / 1000}
@@ -56,7 +59,7 @@ def value(key, mean, t, rnd):
     if key.startswith("clients:"):
         away = not 8 <= time.localtime(t).tm_hour < 23
         return max(0, mean - 1) if away else mean
-    if key.startswith(("agg:", "port:", "path:", "disk:", "nft:", "tc:")) or key.endswith((":tx", ":rx")) and key.startswith("sta:"):
+    if key.startswith(("agg:", "port:", "path:", "disk:", "nft:", "nftb:", "tc:")) or key.endswith((":tx", ":rx")) and key.startswith("sta:"):
         return mean * factor(key, t) * rnd.uniform(.75, 1.25)
     if key.startswith("chan:"):
         return min(95, mean * (0.6 + 0.7 * factor(key.rsplit(":", 1)[0], t)))
@@ -86,7 +89,7 @@ for name, secs, span in (("1m", 60, 86400), ("10m", 600, 30 * 86400), ("1h", 360
             if OFF[0] < t < OFF[1] or away and not 8 <= hour < 23:
                 continue
             v = round(value(key, mean, t, rnd), 3)
-            peak = round(v * rnd.uniform(1.05, 1.5), 3) if key.startswith(("agg:", "sta:", "chan:", "disk:", "nft:", "tc:")) and not key.endswith(":snr") else round(v - 3, 3) if key.endswith(":snr") else v
+            peak = round(v * rnd.uniform(1.05, 1.5), 3) if key.startswith(("agg:", "sta:", "chan:", "disk:", "nft:", "nftb:", "tc:")) and not key.endswith(":snr") else round(v - 3, 3) if key.endswith(":snr") else v
             if key.startswith("chan:"):
                 peak = min(98, peak)
             if not runs or runs[-1][0] + len(runs[-1][1]) != i:

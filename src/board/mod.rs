@@ -5,6 +5,7 @@
 //! over MDIO) and must not delay the Wi-Fi collector. The time series go into the collector's
 //! history, so they share its tiers and its file.
 pub mod check;
+pub mod connlog;
 mod demo;
 pub mod ethtool;
 pub mod fs;
@@ -72,6 +73,8 @@ pub struct BoardCfg {
     pub shunt_mohm: Option<f64>,
     /// name the far end of connections, see `resolve`
     pub resolve: bool,
+    /// keep finished connections, see `connlog`
+    pub conn_log: Option<Arc<connlog::ConnLog>>,
 }
 
 /// Reads the real hardware; keeps the results of the slow sources between their turns.
@@ -265,6 +268,7 @@ pub struct Board {
     json: Mutex<Arc<String>>,
     conns: Mutex<Arc<Vec<offload::Conn>>>,
     names: Option<Arc<resolve::Names>>,
+    pub conn_log: Option<Arc<connlog::ConnLog>>,
 }
 
 enum Feed {
@@ -299,7 +303,7 @@ pub fn sample_twice(cfg: BoardCfg, gap: Duration) -> BoardState {
 impl Board {
     pub fn start(cfg: BoardCfg, interval: f64, col: Arc<Collector>, log: Arc<EventLog>) -> Arc<Self> {
         let names = cfg.resolve.then(|| if cfg.demo { resolve::Names::demo() } else { resolve::Names::start(log.clone()) });
-        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())), conns: Default::default(), names });
+        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())), conns: Default::default(), names, conn_log: cfg.conn_log.clone() });
         let out = me.clone();
         std::thread::Builder::new()
             .name("board".into())
@@ -314,7 +318,17 @@ impl Board {
                             view.diff(&s, &log);
                             col.record(now, series(&s));
                             col.record_long(now, long_series(&s));
-                            *out.conns.lock().unwrap_or_else(|e| e.into_inner()) = s.conns.clone();
+                            let old = std::mem::replace(&mut *out.conns.lock().unwrap_or_else(|e| e.into_inner()), s.conns.clone());
+                            // once per reading; a table that cannot be read is not an empty one
+                            if let Some(l) = cfg.conn_log.as_ref().filter(|_| s.offload.flows.is_some() && !Arc::ptr_eq(&old, &s.conns)) {
+                                let step = || {
+                                    let lan = if cfg.demo { connlog::Lan::demo() } else { connlog::Lan::read(&fs::Fs::new("/")) };
+                                    l.step(&s.conns, &lan, out.names.as_deref(), &col.station_names(), now);
+                                };
+                                if catch_unwind(AssertUnwindSafe(step)).is_err() {
+                                    log.push("error", "system", "connection log panicked; this reading is not in it");
+                                }
+                            }
                             let j = serde_json::to_string(&s).unwrap_or_else(|_| "{}".into());
                             *out.json.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(j);
                         }

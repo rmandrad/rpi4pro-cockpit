@@ -25,7 +25,7 @@ fn demo_conn(i: u64, path: offload::Path, t: f64) -> offload::Conn {
     // a few large flows, a long tail
     let mbps = (300.0 / (1.0 + i as f64 * 1.7) * wob(t, i as f64) * 1000.0).round() / 1000.0;
     let state = if udp { (i % 35 == 0 && path == offload::Path::Slow).then_some("UNREPLIED") } else if path == offload::Path::Slow { Some(["ESTABLISHED", "TIME_WAIT", "SYN_SENT"][(i % 3) as usize]) } else { None };
-    offload::Conn::demo(if udp { "udp" } else { "tcp" }, state, format!("{src}:{}", 32_768 + i * 37 % 28_000), format!("{dst}:{}", [443, 80, 53, 22, 8443][(i % 5) as usize]), path, ((4e9 / (1.0 + i as f64)) + mbps * t * 125e3) as u64, mbps)
+    offload::Conn::demo(i, if udp { "udp" } else { "tcp" }, state, format!("{src}:{}", 32_768 + i * 37 % 28_000), format!("{dst}:{}", [443, 80, 53, 22, 8443][(i % 5) as usize]), path, ((4e9 / (1.0 + i as f64)) + 150.0 / (1.0 + i as f64 * 1.7) * t * 125e3) as u64, mbps)
 }
 
 impl Demo {
@@ -264,7 +264,7 @@ impl Demo {
                             c(None, "guest_in", 140.0, 1.5 * wob(t, 24.0), false),
                         ]
                         .into_iter()
-                        .map(|c| nft::Counter { series: c.series_name(), ..c })
+                        .map(|c| nft::Counter { series: Some(c.series_name()), ..c })
                         .collect()
                     },
                 }),

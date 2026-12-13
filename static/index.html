@@ -134,7 +134,11 @@ table.heat td.nd { background: repeating-linear-gradient(45deg, var(--line) 0 2p
 .days .d:hover { outline: 1px solid var(--muted); }
 .dlab { display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px; }
 input[type="search"] { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 260px; max-width: 100%; }
-#conns { margin-top: 8px; } #conns .host { max-width: 320px; overflow: hidden; text-overflow: ellipsis; } #connMore { margin-top: 10px; }
+#conns { margin-top: 8px; } #conns .host { max-width: 320px; overflow: hidden; text-overflow: ellipsis; } #connMore, #chMore { margin-top: 10px; }
+#connHist input[type="date"] { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+#connHist .days { height: 150px; border-bottom: 1px solid var(--line); gap: 2px; } #connHist .days .d { border-bottom: 0; justify-content: flex-start; } #connHist .days .d i { border-top: 1px solid var(--card); } #connHist .days .d i.dim { opacity: .2; }
+#connHist tr.pickdev { cursor: pointer; } #connHist tr.pickdev:hover, #connHist tr.pickdev.on { background: var(--bg); } #connHist tr.pickdev button { border: 0; padding: 0; font-size: inherit; color: inherit; background: none; text-align: left; }
+#connHist .host { max-width: 300px; overflow: hidden; text-overflow: ellipsis; } #connHist .two { margin: 14px 0; } #connHist tr.on td { font-weight: 600; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .pick button { border-color: var(--line); color: var(--fg); padding: 3px 12px; } .pick button:hover { background: var(--bg); color: var(--fg); border-color: var(--accent); }
 .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -199,7 +203,7 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
     <div id="syRange"></div>
     <div id="syChart"></div>
     <section class="card"><h2>nftables counters <span class="muted" style="text-transform:none">(firewall rules)</span></h2>
-      <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above. Named counters, and rules with a comment, also have a history.</p>
+      <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above. Counters that have counted something also have a history.</p>
       <div class="scroll"><table id="nftc"></table></div></section>
     <section class="card"><h2>Queues and filters <span class="muted" style="text-transform:none">(tc)</span></h2>
       <p class="muted" style="margin:0 0 6px;font-size:12px">Offloaded connections skip these queues too. What passes here was sent by the CPU: the closer a port's queue is to the rate of the port itself, the less of its traffic is offloaded. Rates are averages over 10 s.</p>
@@ -1506,7 +1510,7 @@ function foundSeries(keys, view, re, make, what) {
 }
 const tcLabel = k => { const d = k.split(":").slice(1, -1).join(":"), p = board?.ports?.find(x => x.name === d); return {label: p?.title ? `${d} (${p.title})` : d}; };
 const fmtKB = v => v >= 1000 ? trimZ((v / 1000).toFixed(1)) + " MB" : trimZ((+v).toFixed(v < 10 ? 1 : 0)) + " kB";
-const sysView = () => histories.system, nftLabel = k => k.split("|").slice(1).join("|").replace(/^!fw4: /, "");
+const sysView = () => histories.system, nftLabel = k => { const t = k.split("|").slice(1).join("|").replace(/^!fw4: /, ""); return t.length > 34 ? t.slice(0, 33) + "…" : t; }, ruleLabel = k => `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`;
 const moreNote = (o, text) => text + (o.more ? `; ${o.more} quieter ones not shown` : "");
 const foundChart = (re, note, make, o) => { const what = {}; return {optional: true, ...o, note: () => moreNote(what, note), series: k => foundSeries(k, sysView, re, make, what)}; };
 const histories = {
@@ -1517,17 +1521,108 @@ const histories = {
     {title: "Link", note: () => "share of the time it was up", noPeaks: true, figures: FIG.link, fmt: fmtShare, bounds: () => [0, 100], series: () => portExtra("up", "Link up", "--s3", 100), marks: e => aboutPort(selected())(e)},
     {title: "Errors and drops", note: () => "packets per minute, both directions", figures: FIG.count, fmt: fmtPerMin, axis: axisPerMin, bounds: zeroUp(1), series: () => [...portExtra("err", "Errors", "--s2"), ...portExtra("drop", "Dropped", "--s4")], marks: e => aboutPort(selected())(e)},
     {title: "SFP light levels", wide: true, optional: true, noPeaks: true, fmt: v => fmt(v, 1, " dBm"), bounds: a => lineBounds(a, 5, [-10, 0]), series: opticalSeries, marks: e => e.kind === "port" && e.msg.includes(": module ")}]}),
-  system: BoardHistory($("system-history"), {markText: "health warnings", charts: [{...CH.paths, wide: true, marks: healthMark}, {...CH.flows, marks: healthMark}, ...tempHist,
+  system: BoardHistory($("system-history"), {markText: "health warnings", extra: () => connHist.refresh(false).catch(() => {}), charts: [{...CH.paths, wide: true, marks: healthMark}, {...CH.flows, marks: healthMark}, ...tempHist,
     {...CH.cpu, marks: healthMark}, {title: "CPU clock", fmt: v => Math.round(v) + " MHz", bounds: zeroUp(1000), series: one("board:cpu:mhz", "Clock"), marks: healthMark},
     {title: "Connection table", note: () => board?.offload.conntrack_max ? `share of its ${board.offload.conntrack_max} entries in use` : "", fmt: fmtPct, bounds: a => [0, Math.min(100, niceMax(Math.max(0, ...finite(a.flat())), 5))], series: one("flows:fill", "In use"), marks: healthMark},
     foundChart(/^disk:/, "reads and writes", k => { const [, d, w] = k.split(":"); return {label: `${d} ${w}`}; }, {title: "Storage", fmt: fmtMBs, figures: FIG.bytes, bounds: zeroUp(.1)}),
     foundChart(/^nft:[^/|]+\|/, "nftables", k => ({label: nftLabel(k), scale: .001}), {title: "Named counters", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(.1)}),
-    foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules with a comment, packets per minute", k => ({label: `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
+    foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules that count, packets per minute", k => ({label: ruleLabel(k)}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
+    foundChart(/^nftb:/, "without offloaded packets", k => ({label: ruleLabel(k), scale: .001}), {title: "Firewall rules, traffic", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(.1)}),
     foundChart(/^tc:.*:drop$/, "dropped packets per minute", tcLabel, {title: "Queue drops", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)}),
     foundChart(/^tc:.*:backlog$/, "data waiting to be sent, read every 10 s", tcLabel, {title: "Queue backlog", fmt: fmtKB, bounds: zeroUp(1)})],
     patterns: () => ({part: k => k === "path:hw" ? "tx" : k === "path:part" || k === "path:sw" || k === "path:slow" ? "rx" : null, marks: healthMark, names: ["hardware", "CPU"], parts: "in hardware (dark) and, at least one way, through the CPU",
       ask: "When is the router busy?", what: "average routed traffic, all paths,"})}),
 };
+
+// ---- recorded connections (--conn-log): volume per device and destination, and the log itself
+const connHist = (() => {
+  const CH_RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [365, "1 year"], [0, "All"]];
+  const box = document.createElement("section"); box.className = "card"; box.id = "connHist"; box.hidden = true;
+  box.innerHTML = `<h2>Recorded connections</h2><div class="bar-row"><div class="seg" data-c="range" role="group" aria-label="Days"></div><label class="muted">or one day <input type="date" data-c="day"></label><span class="muted" data-c="note"></span></div>
+    <div data-c="chart" style="margin-top:12px"></div><div class="two"><div><div class="pt"><b>Devices</b> <span class="muted">choose one to see only its connections</span></div><div class="scroll"><table data-c="devs"></table></div></div>
+    <div><div class="pt"><b>Destinations</b> <span class="muted" data-c="destof"></span></div><div class="scroll"><table data-c="dests"></table></div></div></div>
+    <div class="pt"><b>Log</b> <span class="muted">finished connections, latest first; an open one is on the Now side</span></div>
+    <div class="bar-row"><input type="search" data-c="q" placeholder="name, address, port, device or state" aria-label="Search the connection log" autocomplete="off"><span class="pick" data-c="chip"></span><span class="muted" data-c="lnote"></span></div>
+    <div class="scroll"><table data-c="log" style="margin-top:8px"></table></div><button id="chMore" hidden>Show more</button>`;
+  $("system-history").querySelector('[data-r="extra"]').after(box);
+  const C = n => box.querySelector(`[data-c="${n}"]`), STEP = 50, slots = new Map();
+  let days = 1, day = "", dev = "", limit = STEP, at = 0, seq = 0, tot = null, labels = {};
+  const period = () => day ? `day=${day}` : `days=${days}`;
+  const name = id => id === "router" ? "The router itself" : labels[id]?.name || labels[id]?.ip || id;
+  const sum = (a, b) => a.map((x, i) => x + b[i]), vol = s => s[0] + s[1], zero = [0, 0, 0], mb = b => fmtVol(b / 1e6);
+  const utc = d => Date.parse(d + "T00:00:00Z"), iso = t => new Date(t).toISOString().slice(0, 10);
+  const dlab = (d, o = {month: "short", day: "numeric"}) => new Date(utc(d)).toLocaleDateString([], {...o, timeZone: "UTC"});
+  const sync = segButtons(C("range"), CH_RANGES, () => day ? null : days, d => { days = d; day = C("day").value = ""; limit = STEP; sync(); refresh(true).catch(() => {}); });
+  C("day").addEventListener("change", ev => { day = ev.target.value; limit = STEP; sync(); refresh(true).catch(() => {}); });
+  C("q").addEventListener("input", () => { clearTimeout(box.t); box.t = setTimeout(() => { limit = STEP; loadLog().catch(() => {}); }, 300); });
+  $("chMore").addEventListener("click", () => { limit += limit < 400 ? 150 : 500; loadLog().catch(() => {}); });
+  const choose = id => { dev = dev === id ? "" : id; limit = STEP; refresh(true).catch(() => {}); };
+  box.addEventListener("click", ev => { const t = ev.target.closest("[data-dev]"); if (t) choose(t.dataset.dev); });
+
+  /** [{label, keys}]: hours of one day, else days, weeks or months; keys name the columns of the answer. */
+  function columns() {
+    if (tot.from === tot.to) return Array.from({length: 24}, (_, h) => ({label: `${h}:00 – ${h + 1}:00`, tick: h + ":00", keys: [String(h)], known: tot.days.length > 0 && !(tot.to === tot.today && h > new Date(srvNow * 1000).getHours())}));
+    const from = Math.max(utc(tot.first || tot.to), tot.from.startsWith("0000") ? 0 : utc(tot.from)), have = new Set(tot.days), out = new Map(), n = (utc(tot.to) - from) / 864e5 + 1;
+    for (let t = from; t <= utc(tot.to); t += 864e5) {
+      const d = iso(t), start = n <= 92 ? d : n <= 800 ? iso(t - (new Date(t).getUTCDay() + 6) % 7 * 864e5) : d.slice(0, 7) + "-01";
+      const c = out.get(start) || {label: n <= 92 ? dlab(d, {weekday: "short", month: "short", day: "numeric"}) : n <= 800 ? "Week of " + dlab(start) : dlab(start, {month: "long", year: "numeric"}), tick: n > 365 ? dlab(start, {month: "short", year: "numeric"}) : dlab(start), keys: [], known: false};
+      c.keys.push(d); c.known ||= have.has(d); out.set(start, c);
+    }
+    return [...out.values()];
+  }
+  function render() {
+    const devs = Object.entries(tot.series).map(([id, cols]) => ({id, cols, all: Object.values(cols).reduce(sum, zero)})).sort((a, b) => vol(b.all) - vol(a.all));
+    // a device keeps its colour when the period changes
+    const top = devs.slice(0, NSLOT); for (const id of [...slots.keys()]) if (!top.some(d => d.id === id)) slots.delete(id);
+    for (const d of top) if (!slots.has(d.id)) slots.set(d.id, Array.from({length: NSLOT}, (_, i) => i + 1).find(i => ![...slots.values()].includes(i)));
+    const color = id => slots.has(id) ? `--s${slots.get(id)}` : "--other", shown = top.slice().sort((a, b) => slots.get(a.id) - slots.get(b.id)), rest = devs.slice(NSLOT);
+    const cols = columns().map(c => { const of = d => c.keys.reduce((a, k) => d.cols[k] ? sum(a, d.cols[k]) : a, zero);
+      const parts = shown.map(d => ({id: d.id, name: name(d.id), color: color(d.id), s: of(d)})); if (rest.length) parts.push({id: null, name: `${rest.length} others`, color: "--other", s: rest.map(of).reduce(sum, zero)});
+      return {...c, parts, s: parts.map(p => p.s).reduce(sum, zero)}; });
+    const max = Math.max(...cols.map(c => vol(c.s)), 1), hourly = tot.from === tot.to;
+    C("note").textContent = `${tot.first ? "recorded since " + dlab(tot.first, {year: "numeric", month: "short", day: "numeric"}) : "nothing recorded yet"} · ${mb(tot.size)} on disk`;
+    C("chart").innerHTML = `<div class="pt"><b>Volume per ${hourly ? "hour" : cols.length && cols[0].keys.length > 7 || tot.days.length > 800 ? "month" : cols.some(c => c.keys.length > 1) ? "week" : "day"}</b> <span class="muted">by device, both directions · tallest ${mb(max)}</span></div>
+      <div class="days" role="img" aria-label="Volume per device over time; the table below has the totals">${cols.map((c, i) => `<div class="d${c.known ? "" : " gap"}" data-i="${i}">${c.parts.filter(p => vol(p.s)).map(p => `<i class="${dev && p.id !== dev ? "dim" : ""}" style="height:${(vol(p.s) / max * 100).toFixed(2)}%;background:var(${p.color})"></i>`).join("")}</div>`).join("")}</div>
+      <div class="dlab muted">${cols.length ? [0, Math.floor((cols.length - 1) / 2), cols.length - 1].filter((x, i, a) => a.indexOf(x) === i).map(i => `<span>${esc(cols[i].tick)}</span>`).join("") : ""}</div>
+      <div class="legend">${shown.map(d => `<button class="lg" data-dev="${esc(d.id)}" aria-pressed="${dev === d.id}"><span class="sw" style="background:var(${color(d.id)})"></span>${esc(name(d.id))}</button>`).join("")}${rest.length ? `<span class="muted" style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><span class="sw" style="background:var(--other)"></span>${rest.length} others</span>` : ""}</div>`;
+    const strip = C("chart").querySelector(".days");
+    strip.addEventListener("pointermove", ev => { const e = ev.target.closest("[data-i]"); if (!e) return hideTip(); const c = cols[+e.dataset.i], rows = c.parts.filter(p => vol(p.s)).sort((a, b) => vol(b.s) - vol(a.s)).map(p => ({name: p.name, color: p.color, vals: [mb(p.s[0]), mb(p.s[1])]}));
+      showTip(c.label, ["to device", "from device"], c.known ? [...rows, {name: "Total", total: true, vals: [mb(c.s[0]), mb(c.s[1])]}] : [{name: "nothing recorded", vals: ["", ""]}], [], ev.clientX, ev.clientY); });
+    strip.addEventListener("pointerleave", hideTip);
+    const nums = s => `<td class="num">${esc(mb(s[0]))}</td><td class="num">${esc(mb(s[1]))}</td><td class="num">${fmtCount(s[2])}</td>`, heads = '<th class="num">To device</th><th class="num">From device</th><th class="num">Connections</th>', DM = 15;
+    const vis = devs.filter((d, i) => i < DM || d.id === dev), hid = devs.filter(d => !vis.includes(d));
+    C("devs").innerHTML = !devs.length ? '<tr><td class="muted">none in this period</td></tr>' : `<tr><th>Device</th>${heads}</tr>` + vis.map(d => { const l = labels[d.id], sub = [l?.name && l?.ip, (l?.name || l?.ip) && d.id].filter(Boolean).join(" · ");
+      return `<tr class="pickdev${dev === d.id ? " on" : ""}" data-dev="${esc(d.id)}"><td><button aria-pressed="${dev === d.id}"><i class="sw" style="background:var(${color(d.id)})"></i> ${esc(name(d.id))}</button>${sub ? `<div class="muted" style="font-weight:400">${esc(sub)}</div>` : ""}</td>${nums(d.all)}</tr>`; }).join("") + (hid.length ? `<tr><td class="muted">${hid.length} more</td>${nums(hid.map(d => d.all).reduce(sum, zero))}</tr>` : "");
+    C("destof").textContent = dev ? "of " + name(dev) : "of all devices";
+    const ds = tot.destinations.filter(d => d[0]).slice(0, DM), small = tot.destinations.find(d => !d[0]);
+    C("dests").innerHTML = !ds.length ? '<tr><td class="muted">none in this period</td></tr>' : `<tr><th>Name or address</th>${heads}</tr>` + ds.map(([n, s]) => `<tr><td><div class="host" title="${esc(n)}">${esc(n)}</div></td>${nums(s)}</tr>`).join("")
+      + (tot.n_destinations > ds.length + (small ? 1 : 0) || small ? `<tr><td class="muted" colspan="4">and ${small ? "many" : tot.n_destinations - ds.length} smaller ones</td></tr>` : "");
+    C("chip").innerHTML = dev ? `<button data-dev="${esc(dev)}" aria-pressed="true" title="Show all devices">${esc(name(dev))} ✕</button>` : "";
+  }
+  async function loadLog() {
+    const me = ++seq, r = await (await fetch(`/api/connlog?${period()}&limit=${limit}&device=${encodeURIComponent(dev)}&q=${encodeURIComponent(C("q").value)}`, {cache: "no-store"})).json();
+    if (me !== seq) return;
+    Object.assign(labels, r.devices);
+    const when = (a, b) => `${dayOf(a)} ${clock(a, true)}<div class="muted">${b - a < 1 ? "one reading" : fmtSpan(b - a)}</div>`;
+    const end = (addr, local, e) => { const n = local ? e.device !== "router" && labels[e.device]?.name : e.name; return `<td>${esc(addr)}${n ? `<div class="muted host" title="${esc(n)}${!local && e.name_reverse ? " (reverse lookup)" : ""}">${esc(n)}</div>` : ""}</td>`; };
+    C("log").innerHTML = !r.items.length ? '<tr><td class="muted">no finished connections match</td></tr>' : '<tr><th>Started, lasted</th><th>From</th><th>To</th><th>Protocol</th><th>Best path</th><th class="num">To device</th><th class="num">From device</th></tr>'
+      + r.items.map(e => `<tr><td${e.continued ? ' title="Began on an earlier day: this is the part since midnight"' : ""}>${e.continued ? "… " : ""}${when(e.start, e.end)}</td>${end(e.src, !e.inbound, e)}${end(e.dst, e.inbound, e)}<td>${esc(e.proto)}${e.state === "UNREPLIED" ? '<div class="muted">no answer</div>' : ""}</td><td><i class="sw" style="background:var(${PATH_COLOR[e.path]})"></i> ${esc(PATHS.find(p => p[0] === e.path)[1])}</td><td class="num">${esc(mb(e.down))}</td><td class="num">${esc(mb(e.up))}</td></tr>`).join("");
+    C("lnote").textContent = `${r.items.length}${r.more ? " shown, there are more" : " found"}${r.searched_until ? ` · stopped after 4 s, after ${dlab(r.searched_until)} was searched: choose a shorter period` : ""}`;
+    $("chMore").hidden = !r.more;
+  }
+  /** Once a minute unless forced. A page without --conn-log asks once and stays hidden. */
+  async function refresh(force) {
+    if (!force && Date.now() - at < 60e3) return;
+    at = Date.now();
+    const asked = period() + dev, res = await fetch(`/api/conntotals?${period()}&device=${encodeURIComponent(dev)}`, {cache: "no-store"});
+    if (!res.ok) { if (res.status === 404) at = Infinity; return; }
+    const r = await res.json();
+    if (asked !== period() + dev) return;
+    tot = r; labels = r.devices; box.hidden = false;
+    render(); await loadLog();
+  }
+  return {refresh};
+})();
 
 // ---- "Now | History" in a tab; the address is #ports or #ports/history
 const modes = {overview: "now", ports: "now", live: "now", system: "now"}, modeSyncs = {};

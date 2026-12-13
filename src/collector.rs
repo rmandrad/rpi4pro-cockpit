@@ -217,6 +217,11 @@ impl Collector {
         serde_json::json!({"stations": stations, "events": events}).to_string()
     }
 
+    /// Host name per MAC address, of every station that had one.
+    pub fn station_names(&self) -> HashMap<String, String> {
+        lock(&self.inner).sta_meta.iter().filter_map(|(mac, m)| Some((mac.to_lowercase(), m.name.clone()?))).collect()
+    }
+
     /// Everything in the long tiers (closed points and the open buckets), the station details and
     /// the notable events as a JSON document.
     pub fn snapshot(&self) -> String {

@@ -17,9 +17,10 @@ on the charts. `#ports/history` in the address opens it directly. Besides what t
 
 - per port: how long the link was down, errors and dropped packets
 - storage reads and writes, and how full the connection table is
-- nftables: **named counters** (traffic) and **rules with a comment** (packets per minute). Other rules have no name that
-  survives an edit of the ruleset, so they have no history. At most 32 are recorded, named ones first, and only those that have
-  counted something.
+- nftables: **named counters** (traffic) and **rules that count** (packets per minute and traffic). A rule goes by its comment;
+  without one by its text, so editing it starts a new series. At most 128 are recorded, named ones first, then rules with a
+  comment, and only those that have counted something.
+- with `--conn-log`: every finished connection, and the volume per device and destination, see [Connection log](#connection-log)
 - tc: dropped packets and backlog of each interface's queue
 - Wi-Fi: traffic by band or station, connection times, clients per band, SNR, retries, channel load
 
@@ -100,6 +101,10 @@ History: traffic and connections by path, temperatures, CPU, connection table, s
 
 ![System, 7 days](docs/screenshots/system-history.png)
 
+Recorded connections, with [`--conn-log`](#connection-log):
+
+![Recorded connections, 30 days](docs/screenshots/system-connection-log.png)
+
 ### On a phone
 
 <p align="center"><img src="docs/screenshots/overview-phone.png" alt="Overview on a phone" width="320"></p>
@@ -177,6 +182,7 @@ All options of mt7996app plus:
 | `--shunt-mohm R` | Value of the INA226 current shunt, for boards where that chip works (see Known limits). The device tree does not give it, so 10 mΩ is assumed. Compare with a power meter once: `R = 10 x shown watts / real watts`. |
 | `--offload-debugfs` | Also read `ppe*/bind` and `wed*/txinfo`. **This changes accounting**: the PPE counters clear when read and the driver takes its flow statistics from the same counters, so conntrack loses the bytes read here. Flow counts do not need it; they come from conntrack's `[HW_OFFLOAD]` flag. |
 | `--resolve` | Show names for the "To" side of connections, see [Connection names](#connection-names). Off by default: anyone who can open the page then sees which sites are visited. |
+| `--conn-log DIR` | Record every finished connection and the traffic per device in DIR, see [Connection log](#connection-log). Off by default: anyone who can open the page then sees who was connected to what. |
 
 Environment variables are `COCKPIT_LISTEN`, `COCKPIT_BIND`, `COCKPIT_PORT` and `COCKPIT_TOKEN`. The rest is in `--help`.
 
@@ -233,6 +239,22 @@ DNSStubListenerExtra=192.168.1.1
 A name is a best guess: sites share addresses and the monitor does not say who asked, so the latest lookup wins. Clients
 that use DNS over HTTPS or another DNS server get reverse names only.
 
+### Connection log
+
+`--conn-log /var/lib/rpi4pro-cockpit/connections` adds **Recorded connections** to System → History: volume per device over
+time, the largest destinations, and a searchable log. Add `--resolve` to have names in it; names are not added afterwards.
+
+- `conn-YYYY-MM-DD.log` has one JSON array per connection: start, end, protocol, device, from, to, name, path, bytes to and from
+  the device, state, flags (1 = the device was called, 2 = reverse name, 4 = began on an earlier day).
+  `totals-YYYY-MM-DD.json` has the volume per device and hour, and the 100 largest destinations of each device.
+- **Nothing is ever deleted.** A connection takes some 150 bytes: at 30 000 a day, 1.6 GB a year. To keep less, delete old
+  `conn-*.log` files; the totals are separate and small. When less than 1 GB (or 10 % of a smaller disk) is free, connections
+  are no longer written, only totals, and the event log says so.
+- Files are written as often as the history (`--history-save`) and at a normal stop. A crash loses what finished since then.
+- Devices are told apart by MAC address, so IPv4 and changing IPv6 addresses count as one. "The router itself" is the rest.
+- The connection table is read every 10 s. What opens and expires in between is missed; the kernel keeps nearly all
+  entries longer than that. Volumes need `net.netfilter.nf_conntrack_acct=1` and `counter` in the flowtable, see above.
+
 ## Known limits
 
 - No power figures on the page: the INA226 in the device tree does not answer on the R4 Pro 8X this was run on
@@ -257,7 +279,10 @@ that use DNS over HTTPS or another DNS server get reverse names only.
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
 `GET /api/connections?path=hw|part|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000), with `--resolve` also `dst_name` and `dst_name_reverse`.
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
-Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `tc:*`, `clients:*` and `flows:fill`.
+Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `nftb:*`, `tc:*`, `clients:*` and `flows:fill`.
+
+`GET /api/connlog?days=N&device=ID&q=TEXT&limit=N` returns recorded connections, latest first; `days=0` is all, `day=YYYY-MM-DD` a
+single one. `GET /api/conntotals` takes the same period and device.
 
 ## License
 

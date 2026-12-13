@@ -13,7 +13,7 @@ use super::nft::{self, Nft, NftReader};
 use super::reach::{Limited, Reach};
 use super::resolve::{Name, Names};
 use super::tc::Tc;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::IpAddr;
@@ -74,14 +74,17 @@ pub struct Conn {
     pub bytes: Option<u64>,
     pub packets: Option<u64>,
     pub mbps: Option<f64>,
+    /// bytes of the original and of the reply direction
     #[serde(skip)]
-    key: u64,
+    pub(super) both: Option<(u64, u64)>,
+    #[serde(skip)]
+    pub(super) key: u64,
     /// the two hosts: sources of the original and of the reply direction, free of NAT
     #[serde(skip)]
-    hosts: [Option<IpAddr>; 2],
+    pub(super) hosts: [Option<IpAddr>; 2],
     /// address part of `dst`
     #[serde(skip)]
-    dst_ip: Option<IpAddr>,
+    pub(super) dst_ip: Option<IpAddr>,
 }
 
 #[derive(Serialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -93,14 +96,15 @@ pub struct PathRates {
 }
 
 impl Conn {
-    pub(super) fn demo(proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
-        let dst_ip = dst.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
-        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0, hosts: [None; 2], dst_ip }
+    pub(super) fn demo(key: u64, proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
+        let ip = |s: &str| s.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
+        let (hosts, dst_ip) = ([ip(&src), ip(&dst)], ip(&dst));
+        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), both: Some((bytes / 10, bytes - bytes / 10)), key, hosts, dst_ip }
     }
 }
 
 /// How the packets of a connection travel.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Path {
     /// in the PPE
@@ -197,6 +201,10 @@ pub fn parse_conntrack(t: &str) -> Flows {
         // one count per direction
         let sum = |k: &str| all(k).iter().filter_map(|b| b.parse::<u64>().ok()).reduce(|a, b| a + b);
         let bytes = sum("bytes=");
+        let both = match all("bytes=")[..] {
+            [a, b] => a.parse().ok().zip(b.parse().ok()),
+            _ => None,
+        };
         f.accounting |= bytes.is_some();
         // the first tuple is the original direction
         let end = |ip: &str, port: &str| {
@@ -211,7 +219,7 @@ pub fn parse_conntrack(t: &str) -> Flows {
         let before = w.iter().position(|x| x.starts_with("src=")).and_then(|i| w.get(i.checked_sub(1)?));
         let state = before.filter(|s| s.len() > 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) && s.bytes().any(|b| b.is_ascii_uppercase()));
         let state = if l.contains("[UNREPLIED]") { Some("UNREPLIED".to_string()) } else { state.map(|s| s.to_string()) };
-        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w), hosts: [0, 1].map(|i| all("src=").get(i)?.parse().ok()), dst_ip: all("dst=").first().and_then(|a| a.parse().ok()) });
+        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, both, key: flow_key(proto, &w), hosts: [0, 1].map(|i| all("src=").get(i)?.parse().ok()), dst_ip: all("dst=").first().and_then(|a| a.parse().ok()) });
     }
     f
 }

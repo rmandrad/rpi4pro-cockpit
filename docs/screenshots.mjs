@@ -36,7 +36,8 @@ const shots = [
   ["system-offload", "system", {range: 1, to: `document.getElementById("offl")`}],
   ["system-connections", "system", {act: `document.querySelector("#connPath [data-path=hw]").click()`, from: card("Connections"), to: card("Connections"), max: 900}],
   ["system-hardware", "system", {range: 1, from: card("Expansion slots")}],
-  ["system-history", "system/history", {board: {range: 2, peaks: true}}],
+  ["system-history", "system/history", {board: {range: 2, peaks: true}, to: `document.querySelector("#system-history [data-r=charts]")`}],
+  ["system-connection-log", "system/history", {act: `document.querySelectorAll("#connHist [data-c=range] button")[2].click()`, from: `document.getElementById("connHist")`, to: `document.getElementById("connHist")`, max: 1250}],
 ];
 for (const [file, tab, o] of shots) {
   if (only.length && !only.includes(file)) continue;

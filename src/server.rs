@@ -7,6 +7,8 @@
 //!   GET  /api/history/meta  station details and notable events kept with the history
 //!   GET  /api/board      the rest of the board: SoC, sensors, ports, SFP, PCIe, storage, offload
 //!   GET  /api/connections  conntrack entries, busiest first: `?path=hw|part|sw|slow&q=TEXT&limit=N`
+//!   GET  /api/connlog    recorded connections, latest first: `?days=N` (0 = all) or `?day=YYYY-MM-DD`, `&device=ID&q=TEXT&limit=N`
+//!   GET  /api/conntotals  recorded volume per device and destination, same period and device
 //!   GET  /api/events     event log, `?since=ID` for incremental reads
 //!   POST /api/control    JSON action, header `X-Token: <token>`
 use crate::collector::Collector;
@@ -129,6 +131,25 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                     };
                     respond(req, 200, board.connections(path, &query_str(&url, "q"), limit).into_bytes(), "application/json")
                 }
+                (tiny_http::Method::Get, "/api/connlog" | "/api/conntotals") => {
+                    let Some(l) = &board.conn_log else {
+                        return respond(req, 404, b"connections are not recorded (start with --conn-log DIR)\n".to_vec(), "text/plain");
+                    };
+                    let Some(p) = crate::board::connlog::Period::new(&query_str(&url, "day"), query_u64(&url, "days"), crate::collector::now_ts()) else {
+                        return respond(req, 400, b"bad day (use YYYY-MM-DD)\n".to_vec(), "text/plain");
+                    };
+                    let dev = query_str(&url, "device");
+                    let body = if path == "/api/conntotals" {
+                        l.totals_json(&p, &dev)
+                    } else {
+                        let limit = match query_u64(&url, "limit") {
+                            0 => 100,
+                            n => n.min(5000) as usize,
+                        };
+                        l.entries_json(&p, &query_str(&url, "q"), &dev, limit)
+                    };
+                    respond(req, 200, body.into_bytes(), "application/json")
+                }
                 (tiny_http::Method::Get, "/api/history") => {
                     let tier = url.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("tier=")));
                     match col.history_json(tier) {
@@ -140,7 +161,7 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                 (tiny_http::Method::Get, "/api/events") => {
                     respond(req, 200, log.json(query_u64(&url, "since")).into_bytes(), "application/json")
                 }
-                (_, "/" | "/index.html" | "/api/state" | "/api/board" | "/api/connections" | "/api/history" | "/api/history/meta" | "/api/events" | "/api/control") => {
+                (_, "/" | "/index.html" | "/api/state" | "/api/board" | "/api/connections" | "/api/connlog" | "/api/conntotals" | "/api/history" | "/api/history/meta" | "/api/events" | "/api/control") => {
                     respond(req, 405, b"method not allowed\n".to_vec(), "text/plain")
                 }
                 _ => respond(req, 404, b"not found\n".to_vec(), "text/plain"),
