@@ -202,3 +202,7 @@ Three counters that are easy to mix up:
 
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
+
+## License
+
+GPL-2.0-only, see [LICENSE](LICENSE). The channel planner contains tables ported from the Linux kernel (`net/wireless/chan.c`, GPL-2.0).
