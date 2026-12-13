@@ -84,6 +84,8 @@ impl Demo {
                     mbps_tx: rate(tx),
                     pps_rx: rate(rx * 90.0).map(f64::round),
                     pps_tx: rate(tx * 90.0).map(f64::round),
+                    err_pm: (dt > 0.0).then_some(if name == "lan3" { (t / 90.0).sin().max(0.0).powi(8) * 6.0 } else { 0.0 }),
+                    drop_pm: (dt > 0.0).then_some(if name == "eth1" { 2.0 * wob(t, 25.0) } else { 0.0 }),
                     util_pct: speed.filter(|_| dt > 0.0).map(|s| r1(rx.max(tx) * 100.0 / s as f64)),
                     counters: if name == "lan3" { vec![("RxBadBytes".into(), 1284)] } else { vec![] },
                     ..Default::default()
@@ -208,13 +210,16 @@ impl Demo {
                 nft: Some(nft::Nft {
                     flowtables: vec![nft::Flowtable { table: "inet fw4".into(), name: "ft".into(), devices: ["eth1", "lan1", "lan2", "lan3", "lan4", "lan5", "lan6"].map(String::from).to_vec(), offload: true, counter: true, used: true }],
                     counters: {
-                        let c = |chain: Option<&str>, text: &str, mb: f64, mbps: f64, offloads| nft::Counter { table: "inet fw4".into(), chain: chain.map(Into::into), text: text.into(), packets: ((mb + t) * 1100.0) as u64, bytes: ((mb + t) * 1e6) as u64, mbps: Some(r1(mbps)), offloads };
+                        let c = |chain: Option<&str>, text: &str, mb: f64, mbps: f64, offloads| nft::Counter { table: "inet fw4".into(), chain: chain.map(Into::into), text: text.into(), packets: ((mb + t) * 1100.0) as u64, bytes: ((mb + t) * 1e6) as u64, mbps: Some(r1(mbps)), offloads, ppm: Some((mbps * 5500.0).round()), series: None };
                         vec![
-                            c(Some("forward"), "meta l4proto { tcp, udp } flow add @ft", 812.0, 9.0 * wob(t, 22.0), true),
+                            c(Some("forward"), "meta l4proto { tcp, udp } flow add @ft comment \"start offload\"", 812.0, 9.0 * wob(t, 22.0), true),
                             c(Some("forward"), "ct state vmap { established : accept, related : accept }", 2310.0, 12.0 * wob(t, 23.0), false),
-                            c(Some("input_wan"), "tcp flags syn / fin,syn,rst,ack drop", 3.0, 0.0, false),
+                            c(Some("input_wan"), "tcp flags syn / fin,syn,rst,ack drop comment \"syn flood\"", 3.0, 0.004 * wob(t, 26.0), false),
                             c(None, "guest_in", 140.0, 1.5 * wob(t, 24.0), false),
                         ]
+                        .into_iter()
+                        .map(|c| nft::Counter { series: c.series_name(), ..c })
+                        .collect()
                     },
                 }),
                 conntrack_count: Some(hw + 274),

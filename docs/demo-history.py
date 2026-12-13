@@ -12,6 +12,20 @@ import json, math, random, sys, time, urllib.request, zlib
 base = sys.argv[1]
 get = lambda p: json.load(urllib.request.urlopen(base + p))
 live = {k: sum(v for _, v in pts) / len(pts) for k, pts in get("/api/history").items() if pts}
+# series that are only in the long tiers: from the state
+board, wifi = get("/api/board"), get("/api/state")
+for p in board["ports"]:
+    live |= {f"port:{p['name']}:{k}": float(v or 0) for k, v in (("up", p["up"]), ("err", p["err_pm"]), ("drop", p["drop_pm"]))}
+for d in board["disks"]:
+    live |= {f"disk:{d['name']}:read": d["mb_s_read"], f"disk:{d['name']}:write": d["mb_s_write"]}
+for c in board["offload"]["nft"]["counters"]:
+    if c["series"]:
+        live[c["series"]] = c["ppm"] if c["chain"] else c["mbps"] * 1e3
+live["flows:fill"] = 100 * board["offload"]["conntrack_count"] / board["offload"]["conntrack_max"]
+for b in ("2.4G", "5G", "6G"):
+    live[f"clients:{b}"] = sum(any(l["band"] == b for l in s["links"]) or any(r["iface"] == s["iface"] and r["band"] == b for r in wifi["radios"]) and not s["links"] for s in wifi["stations"])
+live["clients:all"] = len(wifi["stations"])
+LAN4_DOWN = time.time() - 5 * 3600
 long_tier = lambda k: not (k.startswith("sta:") and (":l" in k or k.endswith(":sig")))
 now = time.time()
 OFF = (now - 3.2 * 86400, now - 3.0 * 86400)          # the monitor was not running
@@ -30,7 +44,16 @@ def factor(key, t):
 
 
 def value(key, mean, t, rnd):
-    if key.startswith(("agg:", "port:", "path:")) or key.endswith((":tx", ":rx")) and key.startswith("sta:"):
+    if key.startswith("port:") and key.endswith(":up"):
+        return float(t < LAN4_DOWN) if key == "port:lan4:up" else mean
+    if key == "port:lan3:err":                        # a bad cable that shows under load
+        return max(0, factor(key, t) - .9) * 8
+    if key.startswith("port:") and key.endswith(":err"):
+        return 0
+    if key.startswith("clients:"):
+        away = not 8 <= time.localtime(t).tm_hour < 23
+        return max(0, mean - 1) if away else mean
+    if key.startswith(("agg:", "port:", "path:", "disk:", "nft:")) or key.endswith((":tx", ":rx")) and key.startswith("sta:"):
         return mean * factor(key, t) * rnd.uniform(.75, 1.25)
     if key.startswith("chan:"):
         return min(95, mean * (0.6 + 0.7 * factor(key.rsplit(":", 1)[0], t)))
@@ -60,7 +83,7 @@ for name, secs, span in (("1m", 60, 86400), ("10m", 600, 30 * 86400), ("1h", 360
             if OFF[0] < t < OFF[1] or away and not 8 <= hour < 23:
                 continue
             v = round(value(key, mean, t, rnd), 3)
-            peak = round(v * rnd.uniform(1.05, 1.5), 3) if key.startswith(("agg:", "sta:", "chan:")) and not key.endswith(":snr") else round(v - 3, 3) if key.endswith(":snr") else v
+            peak = round(v * rnd.uniform(1.05, 1.5), 3) if key.startswith(("agg:", "sta:", "chan:", "disk:", "nft:")) and not key.endswith(":snr") else round(v - 3, 3) if key.endswith(":snr") else v
             if key.startswith("chan:"):
                 peak = min(98, peak)
             if not runs or runs[-1][0] + len(runs[-1][1]) != i:
@@ -70,6 +93,6 @@ for name, secs, span in (("1m", 60, 86400), ("10m", 600, 30 * 86400), ("1h", 360
         if runs:
             series[key] = runs
     tiers.append({"name": name, "secs": secs, "series": series, "open": {}})
-events = [[OFF[1], "info", "system", "monitoring started: 3 radio(s), 4 station(s)"], [now - 5 * 3600, "warn", "port", "LAN 4 (lan4): link down"]]
+events = [[OFF[1], "info", "system", "monitoring started: 3 radio(s), 4 station(s)"], [LAN4_DOWN, "warn", "port", "LAN 4 (lan4): link down"]]
 stations = get("/api/history/meta")["stations"]
 json.dump({"version": 2, "saved": now, "tiers": tiers, "events": events, "stations": stations}, sys.stdout)

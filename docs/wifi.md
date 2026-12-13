@@ -87,6 +87,8 @@ Both tabs share the chart controls and behaviour:
   since when it is connected or when it was last seen. A stretch the monitor did not record does not split a
   session. Then a **Link quality** card with the SNR (average, and the worst sample on hover) and
   the TX retry ratio of the stations in the chart.
+- **Clients** (Wi-Fi history only): associated stations per band and in total. An MLO client counts on each band it has a link
+  on, and once in the total.
 - **Channel load** (the radio boxes on Wi-Fi; its own section on Wi-Fi history): airtime busy per link, split into this
   radio's TX (beacons included), its RX and other busy. RX counts every frame the radio decodes, so it includes
   neighbouring networks' frames; *other busy* is busy time it could not decode (overlapping networks, interference).

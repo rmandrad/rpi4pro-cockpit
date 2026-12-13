@@ -100,7 +100,8 @@ struct Tiers {
 /// For signal and SNR the interesting extreme of a slot is the worst (lowest) sample, for rates,
 /// airtime and retries the highest.
 fn low_is_worse(key: &str) -> bool {
-    key.ends_with(":snr") || key.ends_with(":sig")
+    // ":up" is a port's link, 1 or 0: the worst of a slot is "was down"
+    key.ends_with(":snr") || key.ends_with(":sig") || (key.starts_with("port:") && key.ends_with(":up"))
 }
 
 /// Decimal places kept per series: Mb/s to 1 kb/s, percentages and dB to what they mean.
@@ -275,6 +276,15 @@ impl Collector {
         }
     }
 
+    /// The same for series that only the long ranges show: not in the raw history, which the page
+    /// fetches on every sample.
+    pub fn record_long(&self, now: f64, samples: Vec<(String, f64)>) {
+        let mut inner = lock(&self.inner);
+        for (k, v) in samples {
+            push_tiers(&mut inner, k, now, v);
+        }
+    }
+
     pub fn start(self: &Arc<Self>) -> std::thread::JoinHandle<()> {
         let me = self.clone();
         std::thread::Builder::new()
@@ -362,6 +372,9 @@ impl Collector {
 
         let mut radios = radios(inner, &ifaces, &survey, now);
         aggregate(inner, &radios, &sta_list, now);
+        for (k, n) in clients(&radios, &sta_list) {
+            push_tiers(inner, k, now, n as f64);
+        }
 
         // SNR = signal - noise floor of the link the signal was measured on
         let noise_of = |iface: &str, link: Option<u32>| radios.iter().find(|r| r.iface == iface && r.link == link).and_then(|r| r.noise);
@@ -577,6 +590,11 @@ fn close_bucket(series: &mut TierSeries, key: &str, b: &Bucket, tier: usize) {
 fn push_long(inner: &mut Inner, key: String, ts: f64, val: Option<f64>) {
     let Some(v) = val else { return };
     push(inner, key.clone(), ts, val);
+    push_tiers(inner, key, ts, v);
+}
+
+/// Feed only the long tiers.
+fn push_tiers(inner: &mut Inner, key: String, ts: f64, v: f64) {
     let low = low_is_worse(&key);
     let Tiers { series, open } = &mut inner.long;
     for (n, &(_, secs, _)) in TIERS.iter().enumerate() {
@@ -594,6 +612,29 @@ fn push_long(inner: &mut Inner, key: String, ts: f64, val: Option<f64>) {
             Some(e) => e.max(v),
         });
     }
+    inner.last_seen.insert(key, ts);
+}
+
+/// Stations per band and in total. An MLO station counts on each band it has a link on, and once in "all".
+fn clients(radios: &[Radio], stas: &[Station]) -> BTreeMap<String, usize> {
+    let mut n: BTreeMap<String, usize> = radios.iter().filter_map(|r| r.band).map(|b| (format!("clients:{b}"), 0)).collect();
+    if n.is_empty() {
+        return n; // no radio up: unknown, not zero
+    }
+    n.insert("clients:all".into(), stas.len());
+    for s in stas {
+        let mut bands: BTreeSet<&str> = s.links.iter().filter_map(|l| l.band).collect();
+        if s.links.is_empty() {
+            bands = radios.iter().filter(|r| r.iface == s.iface).filter_map(|r| r.band).collect();
+            if bands.len() > 1 {
+                continue; // on an MLD without link details: the band is not known
+            }
+        }
+        for b in bands {
+            *n.entry(format!("clients:{b}")).or_default() += 1;
+        }
+    }
+    n
 }
 
 /// Keep what is known about a station (name, addresses, bands) for the history after it leaves.
@@ -1062,6 +1103,33 @@ mod tests {
         assert!(inner.history.is_empty());
         aggregate(&mut inner, &radios, &[], 102.0);
         assert_eq!(inner.history["agg:5G:tx"].back().unwrap().1, 0.0);
+    }
+
+    #[test]
+    fn clients_per_band() {
+        let radio = |iface: &str, band| Radio { iface: iface.into(), band: Some(band), ..Default::default() };
+        let radios = [radio("wlan0", "2.4G"), radio("wlan0", "5G"), radio("wlan1", "6G")];
+        let link = |band| Link { band: Some(band), ..Default::default() };
+        let sta = |iface: &str, links: Vec<Link>| Station { iface: iface.into(), links, ..Default::default() };
+        let n = clients(&radios, &[sta("wlan0", vec![link("2.4G"), link("5G")]), sta("wlan1", vec![]), sta("wlan0", vec![])]);
+        let get = |k: &str| n[&format!("clients:{k}")];
+        assert_eq!((get("2.4G"), get("5G"), get("6G"), get("all")), (1, 1, 1, 3));
+        assert_eq!(clients(&radios, &[])["clients:all"], 0);
+        assert!(clients(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn long_only_series_stay_out_of_the_raw_history() {
+        let (c, _) = collector(Default::default());
+        for (t, v) in [(60.0, 1.0), (90.0, 0.0), (120.0, 1.0)] {
+            c.record_long(t, vec![("port:lan1:up".into(), v)]);
+        }
+        let mut inner = lock(&c.inner);
+        assert!(inner.history.is_empty());
+        assert_eq!(inner.long.series[0]["port:lan1:up"], VecDeque::from([(90.0, 0.5, 0.0)]), "the extreme of a link is the worst");
+        // a port that is gone: its open slots are closed and kept
+        gc(&mut inner, 120.0 + STALE_SECS + 1.0);
+        assert!(inner.long.open.iter().all(|o| o.is_empty()) && inner.long.series[2].contains_key("port:lan1:up"));
     }
 
     #[test]

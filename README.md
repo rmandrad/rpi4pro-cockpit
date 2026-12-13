@@ -9,12 +9,19 @@ the board.
 | **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, event log |
 | **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
 | **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
-| **Wi-Fi history** | traffic by band or station, connection times, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
+| **Wi-Fi history** | traffic by band or station, connection times, clients per band, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
 | **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
 
 Overview, Ports and System have a **Now | History** switch. History works like the Wi-Fi one: 6 h to 1 year, averages or
 peaks, the figures of the period, the busy hours of the week and the volume per day, with link changes, health warnings and
-restarts marked on the charts. `#ports/history` in the address opens it directly.
+restarts marked on the charts. `#ports/history` in the address opens it directly. Besides what the Now side shows it has:
+
+- per port: how long the link was down, errors and dropped packets
+- storage reads and writes, and how full the connection table is
+- nftables: **named counters** (traffic) and **rules with a comment** (packets per minute). Other rules have no name that
+  survives an edit of the ruleset, so they have no history. At most 32 are recorded, named ones first, and only those that have
+  counted something.
+- Wi-Fi clients per band (in the Wi-Fi history)
 
 The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
 
@@ -41,7 +48,7 @@ History: traffic, load, temperatures, fan and connections:
 
 ![Ports grouped by switch, the traffic of the selected port, its details and the SFP cages](docs/screenshots/ports.png)
 
-History of one port, the SFP light levels and all ports side by side:
+History of one port with its link and errors, the SFP light levels and all ports side by side:
 
 ![Ports, 24 hours](docs/screenshots/ports-history.png)
 
@@ -91,7 +98,7 @@ Slots, storage, cores, board, sensors and USB:
 
 ![System tab, hardware half](docs/screenshots/system-hardware.png)
 
-History: traffic and connections by path, temperatures, CPU:
+History: traffic and connections by path, temperatures, CPU, connection table, storage, nftables counters and rules:
 
 ![System, 7 days](docs/screenshots/system-history.png)
 
@@ -224,6 +231,7 @@ Three counters that are easy to mix up:
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
 `GET /api/connections?path=hw|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
+Only with `?tier=1m|10m|1h`: `port:*:up|err|drop`, `disk:*`, `nft:*`, `clients:*` and `flows:fill`.
 
 ## License
 

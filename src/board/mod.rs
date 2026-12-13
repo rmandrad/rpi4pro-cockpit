@@ -174,6 +174,27 @@ fn series(s: &BoardState) -> Vec<(String, f64)> {
     v
 }
 
+/// Series only the history views show.
+fn long_series(s: &BoardState) -> Vec<(String, f64)> {
+    let mut v = vec![];
+    for p in s.ports.iter().filter(|p| p.max_mbps.is_some()) {
+        v.push((format!("port:{}:up", p.name), f64::from(u8::from(p.up))));
+        v.extend(p.err_pm.map(|x| (format!("port:{}:err", p.name), x)));
+        v.extend(p.drop_pm.map(|x| (format!("port:{}:drop", p.name), x)));
+    }
+    for d in &s.disks {
+        v.extend(d.mb_s_read.map(|x| (format!("disk:{}:read", d.name), x)));
+        v.extend(d.mb_s_write.map(|x| (format!("disk:{}:write", d.name), x)));
+    }
+    if let (Some(n), Some(max)) = (s.offload.conntrack_count, s.offload.conntrack_max.filter(|m| *m > 0)) {
+        v.push(("flows:fill".into(), n as f64 * 100.0 / max as f64));
+    }
+    if let Some(n) = &s.offload.nft {
+        v.extend(nft::history(n));
+    }
+    v
+}
+
 /// What the previous sample looked like, to log changes.
 #[derive(Default)]
 struct View {
@@ -270,6 +291,7 @@ impl Board {
                         Ok(s) => {
                             view.diff(&s, &log);
                             col.record(now, series(&s));
+                            col.record_long(now, long_series(&s));
                             *out.conns.lock().unwrap_or_else(|e| e.into_inner()) = s.conns.clone();
                             let j = serde_json::to_string(&s).unwrap_or_else(|_| "{}".into());
                             *out.json.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(j);
@@ -336,6 +358,18 @@ mod tests {
         v.diff(&s, &log);
         assert_eq!(n(&log), 1);
         assert!(log.all().iter().any(|e| e.msg.ends_with("link down")));
+    }
+
+    #[test]
+    fn long_series_of_a_sample() {
+        let mut d = demo::Demo::default();
+        d.sample(1_700_000_000.0);
+        let v: HashMap<String, f64> = long_series(&d.sample(1_700_000_002.0)).into_iter().collect();
+        assert_eq!((v["port:eth1:up"], v["port:lan4:up"]), (1.0, 0.0));
+        for k in ["port:eth1:err", "port:lan3:drop", "disk:mmcblk0:write", "disk:nvme0n1:read", "flows:fill", "nft:inet fw4|guest_in", "nft:inet fw4/input_wan|syn flood"] {
+            assert!(v.contains_key(k), "{k} missing: {:?}", v.keys());
+        }
+        assert!(v["flows:fill"] > 0.0 && v["flows:fill"] < 100.0);
     }
 
     #[test]

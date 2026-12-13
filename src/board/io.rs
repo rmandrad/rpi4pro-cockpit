@@ -186,7 +186,7 @@ impl DiskReader {
             let st: Vec<u64> = fs.text(&format!("{d}/stat")).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).collect();
             let (rd, wr) = (st.get(2).copied().unwrap_or(0), st.get(6).copied().unwrap_or(0));
             let prev = self.prev.insert(n.clone(), (now, rd, wr)).filter(|p| now > p.0);
-            let rate = |c: u64, p: u64, t: f64| c.checked_sub(p).map(|x| (x as f64 * 512.0 / (now - t) / 1e4).round() / 100.0);
+            let rate = |c: u64, p: u64, t: f64| c.checked_sub(p).map(|x| (x as f64 * 512.0 / (now - t) / 1e3).round() / 1e3);
             // "0x02 0x01": type A and B area, in steps of 10 %
             let life = fs.text(&format!("{d}/device/life_time")).and_then(|t| t.split_whitespace().filter_map(|x| u32::from_str_radix(x.trim_start_matches("0x"), 16).ok()).max());
             out.push(Disk {

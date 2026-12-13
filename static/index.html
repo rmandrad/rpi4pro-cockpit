@@ -199,7 +199,7 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
     <div id="syRange"></div>
     <div id="syChart"></div>
     <section class="card"><h2>nftables counters <span class="muted" style="text-transform:none">(firewall rules)</span></h2>
-      <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above.</p>
+      <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above. Named counters, and rules with a comment, also have a history.</p>
       <div class="scroll"><table id="nftc"></table></div></section>
     <section><h2>Other engines</h2><div id="offl" class="grid"></div></section>
     <section class="card"><h2>Connections</h2>
@@ -505,6 +505,17 @@ function points(key, tier) {
   const own = (tierData[tier]?.data || {})[key] || [], fine = TIER[tier].finer;
   const last = own.length ? own[own.length - 1][0] + TIER[tier].secs / 2 : -Infinity;
   return own.concat(points(key, fine).filter(p => p[0] > last));
+}
+/** Sum of value x seconds over the points of a series inside the grid, and the seconds they cover. Unlike a sum over
+    columns it is right for a column that is only partly recorded. */
+function integral(key, tier, g, scale = 1) {
+  let sum = 0, secs = 0, after = -Infinity;
+  for (let t = tier; ; t = TIER[t].finer) {
+    const pts = (t ? tierData[t]?.data : hist)?.[key] || [], d = t ? TIER[t].secs : pollSec;
+    for (const p of pts) if (p[0] > after && p[0] >= g.t0 && p[0] < g.t1) { sum += p[1] * scale * d; secs += d; }
+    if (!t) return {sum, secs};
+    if (pts.length) after = Math.max(after, pts[pts.length - 1][0] + d / 2);
+  }
 }
 /** Every series name the range can draw from (the raw samples plus the tier and its finer ones). */
 function seriesKeys(tier) {
@@ -1246,6 +1257,11 @@ function ChartView(host, id, ranges, defRange, opts = {}) {
     part: k => { const m = /^agg:(.+):(tx|rx)$/.exec(k); return m && m[1] !== "all" ? m[2] : null; },   // the bands summed, as in the traffic chart
     names: ["↓", "↑"], parts: "↓ download (dark) and ↑ upload", ask: "When is the network busy?", what: "average client traffic (↓ + ↑)", markText: "a channel / DFS change"}); };
 
+  // clients per band; the series are kept in the long tiers only
+  const clientView = {hist: true, charts: [], rng: () => range().slice(1), peaks: () => ui.peaks};
+  if (opts.patterns) R("lq").before(boardChart(clientView, document.createElement("div"), {title: "Clients", optional: true, note: () => "an MLO client counts on each of its bands", fmt: v => trimZ((+v).toFixed(1)), bounds: a => zeroUp(4)(a), marks: isMark,
+    series: keys => { const have = keys(); return [...BAND_ORDER.slice(0, 3).map(b => ({key: "clients:" + b, label: b.replace("G", " GHz"), color: BAND_VAR[b]})), {key: "clients:all", label: "All clients", color: "--other"}].filter(s => have.has(s.key)); }}).el);
+  const drawClients = () => clientView.charts.forEach(c => c.update());
   const need = () => [...new Set([...tierChain(tier()), ...(opts.patterns ? tierChain(patternRange(range()[1])[0]) : [])])];
   const visible = () => host.offsetParent !== null;
   const view = {
@@ -1253,9 +1269,9 @@ function ChartView(host, id, ranges, defRange, opts = {}) {
       if (!visible()) return;
       await Promise.all([...need().map(t => fetchTier(t, force)), fetchMeta(force)]);
       if (thover < 0) renderTraffic();   // frozen while the pointer is on a traffic chart
-      renderUtil(); patterns();
+      renderUtil(); drawClients(); patterns();
     },
-    redraw() { if (!visible()) return; if (thover < 0) renderTraffic(); renderUtil(); },
+    redraw() { if (!visible()) return; if (thover < 0) renderTraffic(); renderUtil(); drawClients(); },
   };
   const seg = (name, items, cur, set) => segButtons(R(name), items, cur, v => { set(v); save(); syncAll(); view.refresh(true); });
   const syncR = seg("range", ranges.map((r, i) => [i, r[0]]), () => ui.range, v => { ui.range = v; });
@@ -1283,10 +1299,21 @@ const nowView = {charts: [], rng: () => BR[brSel].slice(1), peaks: () => false};
 // The CPU load is written on every sample: a column without it is one in which the monitor was not running.
 const upColumns = (g, tier) => bucket(points("board:cpu:busy", tier), g).map(v => !Number.isNaN(v));
 
+const meanOf = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN;
+const sampleMax = (s, o) => o.noPeaks ? maxOf(s.v) : Math.max(maxOf(s.pk), maxOf(s.v));
+// figures of a series {v: averages and pk: busiest samples per column, int: its integral} for the shown period: [[heading, text]]
+const FIG = {
+  level: (s, f, o) => [["Lowest", f(finite(s.v).length ? Math.min(...finite(s.v)) : NaN)], ["Average", f(meanOf(finite(s.v)))], [o.noPeaks ? "Highest" : "Peak", f(sampleMax(s, o))]],
+  rate: (s, f, o) => [["Volume", fmtVol(s.int.sum / 8)], ["Average", f(meanOf(finite(s.v)))], ["95th percentile", f(quant(s.v, .95))], ["Peak", f(sampleMax(s, o))]],
+  bytes: (s, f, o) => [["Volume", fmtVol(s.int.sum)], ["Average", f(meanOf(finite(s.v)))], ["Peak", f(sampleMax(s, o))]],
+  count: (s, f, o) => [["Total", fmtCount(s.int.sum / 60)], ["Average", f(meanOf(finite(s.v)))], ["Peak", f(sampleMax(s, o))]],
+  link: s => { const {sum, secs} = s.int, down = secs - sum / 100; return [["Up", secs ? fmtShare(sum / secs) : "–"], ["Down for", !secs ? "–" : down < 1 ? "never" : "≈ " + fmtSpan(down)]]; },
+};
+
 /**
  * Line chart card of a view {charts, rng()->[seconds, tier], peaks(), hist}.
- * o: {title, note(), fmt, bounds(arrays)->[min, max], series(keys)->[{key, label, color}], marks(event)->bool, volume: the series
- * are rates, noPeaks, optional: hide the card without data}. keys() names every stored series. In a history view
+ * o: {title, note(), fmt, bounds(arrays)->[min, max], series(keys)->[{key, label, color, scale}], marks(event)->bool, figures: what the
+ * table of a history view shows (one of FIG), noPeaks, optional: hide the card without data}. keys() names every stored series. In a history view
  * a table with the figures of the period replaces the legend. One hover frozen per chart; the series list may change between updates.
  */
 function boardChart(view, host, o) {
@@ -1295,14 +1322,13 @@ function boardChart(view, host, o) {
   el.innerHTML = `<h2></h2><canvas class="chart" tabindex="0" role="img"></canvas>` + (view.hist ? `<div class="scroll"></div>` : `<div class="legend static"></div>`);
   host.append(el);
   const cv = el.querySelector("canvas"), head = el.querySelector("h2"), lg = el.lastElementChild;
-  const p = {cv, hover: -1, xlabels: true, fmtY: o.fmt, colors: [], lines: []};
+  const p = {cv, hover: -1, xlabels: true, fmtY: o.axis || o.fmt, colors: [], lines: []};
   let ser = [];
   const legend = () => ser.map(s => { const l = s.v.findLast(x => !Number.isNaN(x));
     return `<span><i class="sw" style="background:var(${s.color})"></i>${esc(s.label)} <span class="lv">${l == null ? "–" : esc(o.fmt(l))}</span></span>`; }).join("");
-  const figures = () => `<table class="mini"><tr><th></th>${(o.volume ? ["Volume", "Average", "95th percentile", "Peak"] : ["Lowest", "Average", o.noPeaks ? "Highest" : "Peak"]).map(h => `<th class="num">${h}</th>`).join("")}</tr>` + ser.map(s => {
-    const v = finite(s.v), f = x => Number.isFinite(x) ? esc(o.fmt(x)) : "–", avg = v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN;
-    const peak = o.noPeaks ? maxOf(v) : Math.max(maxOf(s.pk), maxOf(v));
-    return `<tr><td><i class="sw" style="background:var(${s.color})"></i> ${esc(s.label)}</td>${(o.volume ? [esc(fmtVol(sumOf(s.v) * p.g.colSec / 8)), f(avg), f(quant(v, .95)), f(peak)] : [f(v.length ? Math.min(...v) : NaN), f(avg), f(peak)]).map(x => `<td class="num">${x}</td>`).join("")}</tr>`; }).join("") + "</table>";
+  const figures = () => { const rows = ser.map(s => (o.figures || FIG.level)(s, x => Number.isFinite(x) ? o.fmt(x) : "–", o));
+    return !rows.length ? "" : `<table class="mini"><tr><th></th>${rows[0].map(([h]) => `<th class="num">${esc(h)}</th>`).join("")}</tr>` + rows.map((r, i) =>
+      `<tr><td><i class="sw" style="background:var(${ser[i].color})"></i> ${esc(ser[i].label)}</td>${r.map(([, x]) => `<td class="num">${esc(x)}</td>`).join("")}</tr>`).join("") + "</table>"; };
   const v = {el, update() {
     const t = typeof o.title === "function" ? o.title() : o.title, note = o.note?.();
     head.innerHTML = `${esc(t)}${note ? ` <span class="muted" style="text-transform:none">${esc(note)}</span>` : ""}`;
@@ -1313,10 +1339,12 @@ function boardChart(view, host, o) {
     if (o.optional) el.hidden = !list.length;
     if (!cv.clientWidth) return;
     const g = makeGrid(cv.clientWidth - 64, srvNow, secs, tier);
-    ser = list.map(s => { const pts = points(s.key, tier); return {...s, v: bucket(pts, g), pk: view.hist ? bucketExt(pts, g) : []}; });
+    ser = list.map(s => { const raw = points(s.key, tier), pts = s.scale ? raw.map(x => x.map((v, i) => i ? v * s.scale : v)) : raw; return {...s, v: bucket(pts, g), pk: view.hist ? bucketExt(pts, g) : [], int: view.hist ? integral(s.key, tier, g, s.scale) : null}; });
     const shown = ser.filter(s => s.v.some(x => !Number.isNaN(x)));
     if (shown.length) ser = shown;
-    const up = upColumns(g, tier);
+    // a series this version has only begun to record: say so instead of drawing an empty chart
+    const up = shown.length ? upColumns(g, tier) : new Array(g.n).fill(false);
+    p.empty = "nothing recorded in this period";
     p.g = g; p.lines = ser.map(s => s.v); p.colors = ser.map(s => s.color);
     p.linePeaks = view.peaks() && !o.noPeaks ? ser.map(s => s.pk) : null;
     p.has = up.map((u, i) => u || ser.some(s => !Number.isNaN(s.v[i])));
@@ -1338,6 +1366,12 @@ function boardChart(view, host, o) {
   return v;
 }
 const zeroUp = floor => a => [0, niceMax(Math.max(0, ...finite(a.flat())), floor)];
+const fmtCount = v => v > 0 && v < .5 ? "< 1" : Math.round(v).toLocaleString("en").replace(/,/g, " ");
+const fmtPerMin = v => v > 0 && v < .01 ? "< 0.01 /min" : (v >= 10 ? fmtCount(v) : trimZ((+v).toFixed(2))) + " /min";
+const axisPerMin = v => v >= 1000 ? trimZ((v / 1000).toFixed(1)) + "k /min" : fmtPerMin(v);
+const fmtMBs = v => v > 0 && v < .001 ? "< 1 kB/s" : v > 0 && v < 1 ? Math.round(v * 1000) + " kB/s" : trimZ((+v).toFixed(1)) + " MB/s";
+/** A share that never rounds a small outage away. */
+const fmtShare = v => v < 100 && v > 99.9 ? "> 99.9 %" : trimZ((+v).toFixed(1)) + " %";
 const fmtC = v => Math.round(v) + " °C", fmtN = v => String(Math.round(v));
 
 async function refreshNowCharts(force) {
@@ -1374,13 +1408,13 @@ const healthMark = e => e.kind === "health", aboutPort = p => e => e.kind === "p
 
 // the charts that both sides show
 const CH = {
-  wan: {title: "WAN", fmt: fmtRate, volume: true, bounds: zeroUp(1), series: () => portSeries(wanPort()), marks: e => aboutPort(wanPort())(e)},
+  wan: {title: "WAN", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => portSeries(wanPort()), marks: e => aboutPort(wanPort())(e)},
   cpu: {title: "CPU load", fmt: fmtPct, bounds: () => [0, 100], series: () => [{key: "board:cpu:busy", label: "Busy", color: "--s1"}, {key: "board:cpu:softirq", label: "of which packet processing (softirq)", color: "--s2"}]},
   tempSoc: {title: "Temperature: SoC and Wi-Fi", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(true)},
   tempRest: {title: "Temperature: PHYs, SFP, storage", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(false)},
   flows: {title: "Connections by path", wide: true, fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]},
-  paths: {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, volume: true, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]},
-  port: {title: () => { const p = selected(); return p ? p.title : "Port"; }, note: () => selected()?.name, fmt: fmtRate, volume: true, bounds: zeroUp(1), series: () => portSeries(selected()), marks: e => aboutPort(selected())(e)},
+  paths: {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]},
+  port: {title: () => { const p = selected(); return p ? p.title : "Port"; }, note: () => selected()?.name, fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(1), series: () => portSeries(selected()), marks: e => aboutPort(selected())(e)},
 };
 rangeBar($("ovRange")); rangeBar($("ptRange")); rangeBar($("syRange"));
 for (const c of [CH.wan, CH.cpu, CH.tempSoc, CH.tempRest, CH.flows]) boardChart(nowView, $("ovCharts"), c);
@@ -1448,19 +1482,39 @@ function portsExtra(view) {
   }
   [...top.children].forEach(b => b.setAttribute("aria-pressed", String(b.dataset.name === cur?.name)));
   const cells = p => ["rx", "tx"].map(d => { const pts = points(`port:${p.name}:${d}`, tier), v = bucket(pts, g), f = finite(v);
-    return [fmtVol(sumOf(v) * g.colSec / 8), f.length ? fmtRate(f.reduce((a, b) => a + b, 0) / f.length) : "–", f.length ? fmtRate(Math.max(maxOf(bucketExt(pts, g)), maxOf(v))) : "–"].map(x => `<td class="num">${esc(x)}</td>`).join(""); }).join("");
+    return [fmtVol(integral(`port:${p.name}:${d}`, tier, g).sum / 8), f.length ? fmtRate(f.reduce((a, b) => a + b, 0) / f.length) : "–", f.length ? fmtRate(Math.max(maxOf(bucketExt(pts, g)), maxOf(v))) : "–"].map(x => `<td class="num">${esc(x)}</td>`).join(""); }).join("");
+  const tot = (p, w) => integral(`port:${p.name}:${w}`, tier, g), count = i => i.secs ? fmtCount(i.sum / 60) : "–";
+  const health = p => { const up = tot(p, "up"); return [up.secs ? fmtShare(up.sum / up.secs * 100) : "–", count(tot(p, "err")), count(tot(p, "drop"))].map(x => `<td class="num">${esc(x)}</td>`).join(""); };
   box.className = "card";
-  box.innerHTML = `<h2>All ports <span class="muted" style="text-transform:none">(shown period)</span></h2><div class="scroll"><table><tr><th>Port</th>${["In", "Out"].map(d => `<th class="num">${d}: volume</th><th class="num">average</th><th class="num">peak</th>`).join("")}</tr>`
-    + ports.map(p => `<tr><td>${esc(p.title)} <span class="muted">${esc(p.name)}</span></td>${cells(p)}</tr>`).join("") + "</table></div>";
+  box.innerHTML = `<h2>All ports <span class="muted" style="text-transform:none">(shown period)</span></h2><div class="scroll"><table><tr><th>Port</th>${["In", "Out"].map(d => `<th class="num">${d}: volume</th><th class="num">average</th><th class="num">peak</th>`).join("")}<th class="num">Link up</th><th class="num">Errors</th><th class="num">Drops</th></tr>`
+    + ports.map(p => `<tr><td>${esc(p.title)} <span class="muted">${esc(p.name)}</span></td>${cells(p)}${health(p)}</tr>`).join("") + "</table></div>";
 }
+const portExtra = (what, label, color, scale) => { const p = selected(); return p ? [{key: `port:${p.name}:${what}`, label, color, scale}] : []; };
+/** Series whose name matches, at most NSLOT: the busiest of the shown period, in the order of their names. */
+function foundSeries(keys, view, re, make, what) {
+  const all = [...keys()].filter(k => re.test(k)).sort(), [secs, tier] = view().rng();
+  const sum = k => points(k, tier).reduce((a, p) => p[0] >= srvNow - secs ? a + p[1] : a, 0);
+  const top = all.length > NSLOT ? new Set(all.map(k => [k, sum(k)]).sort((a, b) => b[1] - a[1]).slice(0, NSLOT).map(x => x[0])) : null;
+  what.more = top ? all.length - NSLOT : 0;
+  return all.filter(k => !top || top.has(k)).map((k, i) => ({key: k, ...make(k), color: "--s" + (i + 1)}));
+}
+const sysView = () => histories.system, nftLabel = k => k.split("|").slice(1).join("|").replace(/^!fw4: /, "");
+const moreNote = (o, text) => text + (o.more ? `; ${o.more} quieter ones not shown` : "");
+const foundChart = (re, note, make, o) => { const what = {}; return {optional: true, ...o, note: () => moreNote(what, note), series: k => foundSeries(k, sysView, re, make, what)}; };
 const histories = {
   overview: BoardHistory($("overview-history"), {markText: "health warnings and WAN link changes", patterns: () => portPatterns(wanPort()), charts: [{...CH.wan, wide: true}, {...CH.cpu, marks: healthMark},
     {title: "Memory in use", fmt: fmtPct, bounds: () => [0, 100], series: one("board:mem", "Used"), marks: healthMark}, ...tempHist,
     {title: "Fan", note: () => "commanded speed", fmt: fmtPct, bounds: () => [0, 100], series: one("board:fan", "Duty"), marks: healthMark}, {...CH.flows, wide: false}]}),
   ports: BoardHistory($("ports-history"), {markText: "link changes", extra: portsExtra, patterns: () => portPatterns(selected()), charts: [{...CH.port, wide: true},
+    {title: "Link", note: () => "share of the time it was up", noPeaks: true, figures: FIG.link, fmt: fmtShare, bounds: () => [0, 100], series: () => portExtra("up", "Link up", "--s3", 100), marks: e => aboutPort(selected())(e)},
+    {title: "Errors and drops", note: () => "packets per minute, both directions", figures: FIG.count, fmt: fmtPerMin, axis: axisPerMin, bounds: zeroUp(1), series: () => [...portExtra("err", "Errors", "--s2"), ...portExtra("drop", "Dropped", "--s4")], marks: e => aboutPort(selected())(e)},
     {title: "SFP light levels", wide: true, optional: true, noPeaks: true, fmt: v => fmt(v, 1, " dBm"), bounds: a => lineBounds(a, 5, [-10, 0]), series: opticalSeries, marks: e => e.kind === "port" && e.msg.includes(": module ")}]}),
   system: BoardHistory($("system-history"), {markText: "health warnings", charts: [{...CH.paths, wide: true, marks: healthMark}, {...CH.flows, marks: healthMark}, ...tempHist,
-    {...CH.cpu, marks: healthMark}, {title: "CPU clock", fmt: v => Math.round(v) + " MHz", bounds: zeroUp(1000), series: one("board:cpu:mhz", "Clock"), marks: healthMark}],
+    {...CH.cpu, marks: healthMark}, {title: "CPU clock", fmt: v => Math.round(v) + " MHz", bounds: zeroUp(1000), series: one("board:cpu:mhz", "Clock"), marks: healthMark},
+    {title: "Connection table", note: () => board?.offload.conntrack_max ? `share of its ${board.offload.conntrack_max} entries in use` : "", fmt: fmtPct, bounds: a => [0, Math.min(100, niceMax(Math.max(0, ...finite(a.flat())), 5))], series: one("flows:fill", "In use"), marks: healthMark},
+    foundChart(/^disk:/, "reads and writes", k => { const [, d, w] = k.split(":"); return {label: `${d} ${w}`}; }, {title: "Storage", fmt: fmtMBs, figures: FIG.bytes, bounds: zeroUp(.1)}),
+    foundChart(/^nft:[^/|]+\|/, "nftables", k => ({label: nftLabel(k), scale: .001}), {title: "Named counters", fmt: fmtRate, figures: FIG.rate, bounds: zeroUp(.1)}),
+    foundChart(/^nft:[^/|]+\/[^|]+\|/, "nftables rules with a comment, packets per minute", k => ({label: `${nftLabel(k)} (${k.split("|")[0].split("/").pop()})`}), {title: "Firewall rules", fmt: fmtPerMin, axis: axisPerMin, figures: FIG.count, bounds: zeroUp(1)})],
     patterns: () => ({part: k => k === "path:hw" ? "tx" : k === "path:sw" || k === "path:slow" ? "rx" : null, marks: healthMark, names: ["hardware", "CPU"], parts: "in hardware (dark) and through the CPU",
       ask: "When is the router busy?", what: "average routed traffic, all paths,"})}),
 };

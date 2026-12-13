@@ -9,7 +9,11 @@
 //! Rule counters are something else: offloaded packets bypass the chains, so a rule in `forward`
 //! counts what is left to the normal stack. The two must not be added up.
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// Counters with a history. OpenWrt comments every rule it writes, and a year of one series takes
+/// some 100 kB in the history file.
+const MAX_TRACKED: usize = 32;
 
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 pub struct Nft {
@@ -44,6 +48,11 @@ pub struct Counter {
     pub mbps: Option<f64>,
     /// this rule hands connections to a flowtable
     pub offloads: bool,
+    /// packets per minute
+    pub ppm: Option<f64>,
+    /// history series: `nft:<table>|<name>` in kb/s for a named counter, `nft:<table>/<chain>|<comment>`
+    /// in packets per minute for a rule. Only these two have a name that survives an edit of the ruleset.
+    pub series: Option<String>,
 }
 
 /// "counter packets 7 bytes 900" or "packets 7 bytes 900" in `s`: (start, end, packets, bytes).
@@ -102,7 +111,7 @@ pub fn parse(t: &str) -> Nft {
                 }
                 if let Some((a, b, packets, bytes)) = find_count(l) {
                     let text = format!("{}{}", &l[..a], &l[b..]).trim().to_string();
-                    n.counters.push(Counter { table: table.clone(), chain: Some(block.1.clone()), text: if text.is_empty() { "(every packet)".into() } else { text }, packets, bytes, mbps: None, offloads: target.is_some() });
+                    n.counters.push(Counter { table: table.clone(), chain: Some(block.1.clone()), text: if text.is_empty() { "(every packet)".into() } else { text }, packets, bytes, offloads: target.is_some(), ..Default::default() });
                 }
             }
             _ => {}
@@ -114,23 +123,68 @@ pub fn parse(t: &str) -> Nft {
     n
 }
 
+impl Counter {
+    pub(super) fn series_name(&self) -> Option<String> {
+        match &self.chain {
+            None => Some(format!("nft:{}|{}", self.table, self.text)),
+            Some(chain) => {
+                let comment = self.text.split_once("comment \"")?.1.split('"').next().filter(|c| !c.is_empty())?;
+                Some(format!("nft:{}/{chain}|{comment}", self.table))
+            }
+        }
+    }
+}
+
+/// Values of the tracked counters. Rules with the same comment in a chain (say, one for IPv4 and one for IPv6) add up.
+pub fn history(n: &Nft) -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    for c in &n.counters {
+        let v = if c.chain.is_none() { c.mbps.map(|m| m * 1e3) } else { c.ppm };
+        if let (Some(k), Some(v)) = (&c.series, v) {
+            *out.entry(k.clone()).or_default() += v;
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 pub struct NftReader {
-    prev: HashMap<String, u64>,
+    prev: HashMap<String, (u64, u64)>,
     at: f64,
+    tracked: HashSet<String>,
 }
 
 impl NftReader {
+    /// Choose the counters that get a history: those that have counted something, named ones first,
+    /// and once chosen they stay.
+    fn track(&mut self, n: &mut Nft) {
+        let names: Vec<Option<String>> = n.counters.iter().map(Counter::series_name).collect();
+        self.tracked.retain(|t| names.iter().flatten().any(|x| x == t));
+        for named in [true, false] {
+            for k in n.counters.iter().zip(&names).filter(|(c, _)| c.chain.is_none() == named && c.packets > 0).filter_map(|x| x.1.as_ref()) {
+                if self.tracked.len() < MAX_TRACKED {
+                    self.tracked.insert(k.clone());
+                }
+            }
+        }
+        for (c, k) in n.counters.iter_mut().zip(names) {
+            c.series = k.filter(|k| self.tracked.contains(k));
+        }
+    }
+
     /// Rates against the previous ruleset. Rules have no stable name in the text, so a rule is
     /// known by its chain, its words and how many equal ones came before it.
     pub fn rates(&mut self, n: &mut Nft, now: f64) {
+        self.track(n);
         let dt = now - self.at;
         let mut cur = HashMap::new();
         for c in &mut n.counters {
             let base = format!("{}|{:?}|{}", c.table, c.chain, c.text);
             let key = (0..).map(|i| format!("{base}|{i}")).find(|k| !cur.contains_key(k)).unwrap();
-            c.mbps = self.prev.get(&key).filter(|_| dt > 0.0).and_then(|p| c.bytes.checked_sub(*p)).map(|d| (d as f64 * 8.0 / dt / 1e3).round() / 1e3);
-            cur.insert(key, c.bytes);
+            let grown = self.prev.get(&key).filter(|_| dt > 0.0).and_then(|p| Some((c.bytes.checked_sub(p.0)?, c.packets.checked_sub(p.1)?)));
+            c.mbps = grown.map(|d| (d.0 as f64 * 8.0 / dt).round() / 1e6);
+            c.ppm = grown.map(|d| (d.1 as f64 * 60.0 / dt * 10.0).round() / 10.0);
+            cur.insert(key, (c.bytes, c.packets));
         }
         (self.prev, self.at) = (cur, now);
     }
@@ -167,6 +221,39 @@ mod tests {
             ]
         );
         assert!(n.counters[1].offloads && !n.counters[2].offloads);
+    }
+
+    #[test]
+    fn named_counters_and_commented_rules_have_a_history() {
+        let mut r = NftReader::default();
+        let twice = RULES.replace("\t\tct state invalid drop\n", "\t\tip6 daddr ::1 counter packets 2 bytes 60 comment \"offload it\"\n\t\ttcp dport 1 counter packets 0 bytes 0 comment \"idle\"\n");
+        r.rates(&mut parse(&twice), 10.0);
+        let mut b = parse(&twice.replace("packets 7 bytes 900", "packets 17 bytes 1900").replace("packets 2 bytes 60", "packets 3 bytes 90").replace("packets 5 bytes 500", "packets 6 bytes 560"));
+        r.rates(&mut b, 20.0);
+        let h = history(&b);
+        assert_eq!(h.len(), 2, "no plain rules and none that never matched: {h:?}");
+        assert_eq!(h["nft:inet fw4|wan_in"], 0.048, "48 bit/s is not lost");
+        assert_eq!(h["nft:inet fw4/forward|offload it"], 66.0, "equal comments add up");
+    }
+
+    #[test]
+    fn the_number_of_tracked_counters_is_limited_and_stable() {
+        let rules = |from: usize, to: usize| {
+            let r: String = (from..to).map(|i| format!("\t\tcounter packets 1 bytes 9 comment \"r{i}\"\n")).collect();
+            parse(&format!("table ip t {{\n\tchain c {{\n{r}\t}}\n\tcounter z {{\n\t\tpackets 1 bytes 1\n\t}}\n}}\n"))
+        };
+        let mut r = NftReader::default();
+        let names = |n: &Nft| n.counters.iter().filter_map(|c| c.series.clone()).collect::<HashSet<_>>();
+        let mut a = rules(0, 50);
+        r.rates(&mut a, 1.0);
+        assert!(names(&a).len() == MAX_TRACKED && names(&a).contains("nft:ip t|z"), "named ones come first");
+        let mut b = rules(0, 50);
+        b.counters.reverse();
+        r.rates(&mut b, 2.0);
+        assert_eq!(names(&a), names(&b));
+        let mut c = rules(10, 50);
+        r.rates(&mut c, 3.0);
+        assert_eq!(names(&c).len(), MAX_TRACKED, "a removed rule makes room");
     }
 
     #[test]

@@ -87,6 +87,9 @@ pub struct Port {
     pub util_pct: Option<f64>,
     /// errors counted since the previous sample
     pub new_errors: u64,
+    /// errors and dropped packets per minute, both directions
+    pub err_pm: Option<f64>,
+    pub drop_pm: Option<f64>,
     /// non-zero error-like driver counters (`ethtool -S`)
     pub counters: Vec<(String, u64)>,
 }
@@ -99,6 +102,7 @@ struct Ctr {
     rxp: u64,
     txp: u64,
     err: u64,
+    drop: u64,
 }
 
 #[derive(Default)]
@@ -125,7 +129,7 @@ impl PortReader {
             let d = format!("{base}/{name}");
             let at = fs.of_node(&d).and_then(|o| locate(&o));
             let st = |k: &str| fs.num::<u64>(&format!("{d}/statistics/{k}")).unwrap_or(0);
-            let c = Ctr { ts: now, rx: st("rx_bytes"), tx: st("tx_bytes"), rxp: st("rx_packets"), txp: st("tx_packets"), err: st("rx_errors") + st("tx_errors") };
+            let c = Ctr { ts: now, rx: st("rx_bytes"), tx: st("tx_bytes"), rxp: st("rx_packets"), txp: st("tx_packets"), err: st("rx_errors") + st("tx_errors"), drop: st("rx_dropped") + st("tx_dropped") };
             let prev = self.prev.insert(name.clone(), c).filter(|p| now > p.ts);
             let rate = |cur: u64, old: fn(&Ctr) -> u64| prev.as_ref().and_then(|p| Some(cur.checked_sub(old(p))? as f64 / (now - p.ts)));
             let mbit = |v: Option<f64>| v.map(|b| (b * 8.0 / 1e3).round() / 1e3);
@@ -167,6 +171,8 @@ impl PortReader {
                 util_pct: speed.zip(mbps_rx.zip(mbps_tx)).map(|(s, (r, t))| (r.max(t) * 1000.0 / s as f64).round() / 10.0),
                 mbps_rx,
                 mbps_tx,
+                err_pm: rate(c.err, |p| p.err).map(|x| x * 60.0),
+                drop_pm: rate(c.drop, |p| p.drop).map(|x| x * 60.0),
                 new_errors: prev.map_or(0, |p| c.err.saturating_sub(p.err)),
                 counters: self.counters.get(&name).cloned().unwrap_or_default(),
                 name,
