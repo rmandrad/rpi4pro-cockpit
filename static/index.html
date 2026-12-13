@@ -1,0 +1,1599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPI-R4 Pro Cockpit</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --fg: #1b1f24; --muted: #6a737d; --line: #e1e4e8;
+  --accent: #2f6fed; --ok: #1a7f37; --warn: #b7791f; --bad: #cf222e;
+  --b24: #d97706; --b5: #2f6fed; --b6: #8250df;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --other: #9aa3ad;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --card: #171b21; --fg: #e6e9ee; --muted: #8b949e; --line: #2a303a;
+    --accent: #6b9bff; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+    --b24: #f0a030; --b5: #6b9bff; --b6: #b392f0;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --other: #6b7480;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+header h1 { font-size: 16px; margin: 0; }
+.muted { color: var(--muted); }
+.badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); }
+.badge.demo { color: var(--warn); border-color: var(--warn); }
+main { padding: 16px; max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.radio canvas.chart { margin-top: 2px; }
+.radio .legend { margin: 10px 0 0; }
+.radio .top { display: flex; justify-content: space-between; align-items: baseline; }
+.band { font-weight: 600; }
+.band.b24 { color: var(--b24); } .band.b5 { color: var(--b5); } .band.b6 { color: var(--b6); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin-top: 6px; font-size: 13px; }
+.kv > span:nth-child(odd) { color: var(--muted); }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.bar > i { display: block; height: 100%; background: var(--accent); }
+.bar.stack { display: flex; margin-top: 4px; } .bar.stack > i { flex: none; }
+.busy { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; font-size: 13px; }
+.busy > span:first-child { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 12px; color: var(--muted); font-weight: 500; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+tr.sta { cursor: pointer; } tr.sta:hover { background: var(--bg); }
+tr.detail > td { background: var(--bg); white-space: normal; }
+.pill { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: #fff; }
+.pill.mlo { background: var(--b6); }
+.sig-good { color: var(--ok); } .sig-mid { color: var(--warn); } .sig-bad { color: var(--bad); }
+canvas { width: 100%; height: 70px; display: block; }
+.links { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.err { color: var(--bad); margin: 0 0 4px; }
+pre { margin: 0; white-space: pre-wrap; font-size: 12px; }
+.hist { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
+.hist i { flex: 1; background: var(--accent); min-height: 1px; border-radius: 1px 1px 0 0; }
+.bins { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin: 8px 0 4px; }
+.bins i { flex: 1; min-width: 6px; background: var(--ok); opacity: .55; border-radius: 2px 2px 0 0; position: relative; }
+.bins i.busy { background: var(--bad); opacity: .85; }
+.bins i.prim { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bins i.punct { background: repeating-linear-gradient(45deg, var(--muted) 0 3px, transparent 3px 6px); opacity: .9; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+button { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--accent);
+  background: transparent; color: var(--accent); cursor: pointer; }
+button:hover { background: var(--accent); color: #fff; }
+button.warn { border-color: var(--warn); color: var(--warn); } button.warn:hover { background: var(--warn); color: #fff; }
+.ev { font-size: 12px; max-height: 260px; overflow-y: auto; }
+.ev div { padding: 2px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+.ev .t { color: var(--muted); white-space: nowrap; } .ev .k { min-width: 64px; color: var(--muted); }
+.ev .warn { color: var(--warn); } .ev .error { color: var(--bad); }
+.ctl { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--warn); color: var(--warn); font-size: 12px; }
+#toast { position: fixed; right: 12px; bottom: 12px; max-width: 420px; padding: 8px 12px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 10px #0004; font-size: 12px; white-space: pre-wrap; }
+#toast.bad { border-color: var(--bad); }
+.pane { display: grid; gap: 16px; } .pane[hidden] { display: none; }
+/* grid items may shrink below their content: wide tables scroll inside their own box instead of widening the page */
+main > *, .pane > * { min-width: 0; }
+nav.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+nav.tabs button { border: 0; border-radius: 0; color: var(--fg); padding: 4px 16px; font-size: 13px; }
+nav.tabs button + button { border-left: 1px solid var(--line); }
+nav.tabs button:hover { background: var(--bg); color: var(--fg); }
+nav.tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.bar-row { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; color: var(--fg); padding: 4px 12px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: var(--bg); color: var(--fg); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+canvas.chart { height: 150px; touch-action: pan-y; outline-offset: 2px; }
+canvas.chart.sm { height: 110px; }
+.pt { font-size: 12px; margin: 10px 0 2px; } .pt:first-of-type { margin-top: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 10px 0 4px; }
+.legend button.lg { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); color: var(--fg); border-radius: 6px; padding: 1px 8px; }
+.legend button.lg:hover { background: var(--bg); color: var(--fg); }
+.legend button.lg.off { opacity: .45; text-decoration: line-through; }
+.legend .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+.legend .lv { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend.static { align-items: center; font-size: 12px; }
+.legend.static b { font-weight: 500; margin-right: 6px; }
+.legend.static span { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding: 1px 6px; }
+table.mini { width: auto; font-size: 12px; margin-top: 8px; }
+table.mini th, table.mini td { padding: 3px 12px; }
+#tip { position: fixed; z-index: 10; pointer-events: none; min-width: 200px; max-width: 360px; padding: 8px 10px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px #0005; font-size: 12px; }
+#tip .th { color: var(--muted); margin-bottom: 4px; }
+#tip table { width: 100%; } #tip th, #tip td { padding: 1px 0 1px 12px; border: 0; }
+#tip th:first-child, #tip td:first-child { padding-left: 0; text-align: left; white-space: normal; }
+#tip td.n { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+#tip th { text-align: right; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+#tip .k { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 6px; }
+#tip tr.tot td { border-top: 1px solid var(--line); padding-top: 3px; }
+#tip .ev { color: var(--warn); margin-top: 4px; max-height: none; overflow: visible; display: block; }
+.legend .sw.dash { background: none; border-top: 2px dashed var(--fg); opacity: .5; height: 0; width: 14px; }
+.pill.rnd { background: var(--muted); }
+.usum { font-size: 12px; margin-top: 6px; } .usum b { color: var(--fg); font-weight: 600; }
+.warnline { color: var(--warn); margin-top: 2px; }
+.pat { display: grid; gap: 16px 28px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+table.heat { border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
+table.heat th { font-size: 10px; padding: 0; border: 0; text-align: center; font-weight: 400; }
+table.heat tr th:first-child { width: 30px; text-align: left; }
+table.heat td { height: 15px; padding: 0; border: 0; border-radius: 2px; }
+table.heat td.nd { background: repeating-linear-gradient(45deg, var(--line) 0 2px, transparent 2px 5px); }
+.days { display: flex; align-items: stretch; gap: 1px; height: 110px; margin-top: 4px; }
+.days .d { flex: 1; min-width: 1px; display: flex; flex-direction: column-reverse; border-bottom: 3px solid transparent; }
+.days .d i { display: block; flex: none; }
+.days .d.gap { background: repeating-linear-gradient(45deg, var(--line) 0 2px, transparent 2px 5px); }
+.days .d.ev { border-bottom-color: var(--warn); }
+.days .d:hover { outline: 1px solid var(--muted); }
+.dlab { display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px; }
+i.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; } .two > * { min-width: 0; }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.tile .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .tile .sub { font-size: 12px; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.bar > i.m-warn { background: var(--warn); } .bar > i.m-bad { background: var(--bad); }
+.find { padding: 7px 12px; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 6px; background: var(--card); margin-bottom: 6px; }
+.find.bad { border-left-color: var(--bad); } .find.warn { border-left-color: var(--warn); } .find.ok { border-left-color: var(--ok); }
+.jacks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button.jack { display: grid; gap: 1px; width: 168px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); background: var(--bg); align-content: start; }
+button.jack:hover { background: var(--bg); color: var(--fg); border-color: var(--accent); } button.jack[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric: tabular-nums; } button.jack .bar { margin-top: 4px; }
+@media (max-width: 600px) { main { padding: 10px; } nav.tabs { margin-left: 0 !important; max-width: 100%; overflow-x: auto; } nav.tabs button { padding: 4px 10px; white-space: nowrap; } button.jack { width: calc(50% - 4px); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>BPI-R4 Pro Cockpit</h1>
+  <span id="model" class="muted"></span>
+  <span id="host" class="muted"></span>
+  <span id="demo" class="badge demo" hidden>demo data</span>
+  <span id="upd" class="muted"></span>
+  <span id="ctl" class="ctl" hidden></span>
+  <nav class="tabs" role="tablist" style="margin-left:auto">
+    <button role="tab" data-tab="overview">Overview</button><button role="tab" data-tab="ports">Ports</button><button role="tab" data-tab="live">Wi-Fi</button><button role="tab" data-tab="history">Wi-Fi history</button><button role="tab" data-tab="system">System</button>
+  </nav>
+</header>
+<main>
+  <div id="errors"></div>
+  <div id="toast" hidden></div>
+  <div id="tip" hidden></div>
+  <div id="tab-overview" class="pane" hidden>
+    <section id="health"></section>
+    <section id="tiles" class="tiles"></section>
+    <div id="ovRange"></div>
+    <div id="ovCharts" class="two"></div>
+    <section class="card"><h2>Events</h2><div id="events" class="ev"></div></section>
+  </div>
+  <div id="tab-ports" class="pane" hidden>
+    <section id="topo" class="pane"></section>
+    <div id="ptRange"></div>
+    <div id="ptChart"></div>
+    <div class="two"><section id="ptDetail" class="card"></section><section id="cages" class="pane"></section></div>
+    <section class="card"><h2>Other interfaces</h2><div class="scroll"><table id="others"></table></div></section>
+  </div>
+  <div id="tab-system" class="pane" hidden>
+    <section><h2>Routing offload</h2><div class="two"><div class="card"><h2>Traffic by path</h2><div id="paths"></div></div><div class="card"><h2>nftables flowtables</h2><div id="ftabs"></div></div></div></section>
+    <div id="syRange"></div>
+    <div id="syChart"></div>
+    <section class="card"><h2>nftables counters <span class="muted" style="text-transform:none">(firewall rules)</span></h2>
+      <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above.</p>
+      <div class="scroll"><table id="nftc"></table></div></section>
+    <section><h2>Other engines</h2><div id="offl" class="grid"></div></section>
+    <section class="card"><h2>Largest connections</h2><div class="scroll"><table id="flows"></table></div></section>
+    <section><h2>Expansion slots</h2><div id="slots" class="grid"></div></section>
+    <section><h2>Storage</h2><div id="stor" class="grid"></div></section>
+    <section class="card"><h2>CPU cores</h2><div class="scroll"><table id="cores"></table></div></section>
+    <section id="sys" class="grid"></section>
+  </div>
+  <div id="tab-live" class="pane" hidden>
+    <section><h2>Radios / links</h2><div id="radios" class="grid"></div></section>
+    <div id="liveCharts" class="pane"></div>
+    <section class="card"><h2>Stations</h2><div class="scroll"><table id="stas"></table></div></section>
+    <section class="card"><h2>Channel planner / puncturing <span class="muted" style="text-transform:none">(advice from the scan cache)</span></h2>
+      <div id="plan"></div></section>
+    <section class="card"><h2>Airtime fairness</h2><div class="scroll"><table id="air"></table></div></section>
+    <section class="card"><h2>Band steering (single-link clients)</h2><div class="scroll"><table id="steer"></table></div></section>
+    <section class="card"><h2>Events (DFS, firmware, channel changes, joins, control audit)</h2><div id="wifiEvents" class="ev"></div></section>
+    <section class="card"><h2>Hardware: TX per band</h2><div id="tx" class="grid"></div></section>
+    <section class="card"><h2>Hardware queues / TWT / DFS</h2><div id="misc"></div></section>
+  </div>
+  <div id="tab-history" class="pane" hidden>
+    <div id="histCharts" class="pane"></div>
+    <p class="muted" id="histNote" style="font-size:12px">Bars are averages per column. With <i>+ Peaks</i>, a tick marks the busiest single
+      sample inside the column. Hatched: no data (before the history starts, or while the monitor was not running). Dashed vertical lines:
+      channel / DFS changes (orange) and monitor restarts (grey); hover a chart for the details. Station names come from the DHCP server's leases
+      when it runs on this host, otherwise the last known IP address.</p>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v, d = 1, u = "") => v == null ? "–" : (+v).toFixed(d).replace(/\.0+$/, "") + u;
+const bandCls = b => b === "2.4G" ? "b24" : b === "5G" ? "b5" : "b6";
+const sigCls = s => s == null ? "" : s >= -60 ? "sig-good" : s >= -72 ? "sig-mid" : "sig-bad";
+const open = new Set();   // expanded station MACs
+// <details> inside panels that are rebuilt on every poll: remember which are open, by data-k, and re-open them
+const openDetails = new Set();
+document.addEventListener("toggle", ev => {
+  const d = ev.target;
+  if (d instanceof HTMLDetailsElement && d.dataset.k) d.open ? openDetails.add(d.dataset.k) : openDetails.delete(d.dataset.k);
+}, true);   // toggle does not bubble
+const detailsAttr = k => `data-k="${esc(k)}"${openDetails.has(k) ? " open" : ""}`;
+let hist = {};
+
+function rateStr(r) {
+  if (!r) return "–";
+  const p = r.proto ? "11" + r.proto + " " : "";
+  const bits = [r.mcs != null ? "MCS" + r.mcs : null, r.nss ? r.nss + "ss" : null, r.width ? r.width + "MHz" : null].filter(Boolean);
+  return esc(fmt(r.mbps, 0) + " Mb/s · " + p + bits.join(" "));
+}
+
+/** "Busy 66 %" with a bar split like the airtime graph below it: TX, RX, other busy. */
+function busyBar(r) {
+  const b = Math.min(100, r.busy_pct || 0), tx = Math.min(r.tx_pct || 0, b), rx = Math.min(r.rx_pct || 0, b - tx), other = Math.max(0, b - tx - rx);
+  return `<div class="busy"><span>Channel busy</span><span><b>${fmt(r.busy_pct, 1, " %")}</b>
+      <span class="muted">(tx ${fmt(r.tx_pct, 1)} / rx ${fmt(r.rx_pct, 1)})</span></span></div>
+    <div class="bar stack" role="img" aria-label="Channel busy ${fmt(r.busy_pct, 1, " %")}" title="Share of the time the channel was busy in the last sample: TX, RX and other busy">
+      <i style="width:${tx}%;background:var(--s1)"></i><i style="width:${rx}%;background:var(--s3)"></i><i style="width:${other}%;background:var(--other)"></i></div>`;
+}
+const radioCards = [];   // {text, panel} per radio box, in state order
+let radioSig = "";
+function renderRadios(st) {
+  const host = $("radios"), sig = st.radios.map(r => [r.iface, r.link, r.history_key].join("/")).join("|");
+  if (sig !== radioSig) {   // rebuild only when the set of links changes: the canvases keep their hover handlers
+    radioSig = sig; radioCards.length = 0; host.replaceChildren();
+    for (const r of st.radios) {
+      const card = document.createElement("div"), text = document.createElement("div");
+      card.className = "card radio"; card.append(text);
+      let panel = null;
+      if (r.history_key) {
+        const cv = utilCanvas(r), lg = document.createElement("div");
+        lg.innerHTML = utilLegend("Airtime busy (%)"); card.append(lg.firstElementChild, cv);
+        panel = utilPanel(cv, r.history_key.replace(/:busy$/, ""), () => [600, null]);
+      }
+      host.append(card); radioCards.push({text, panel});
+    }
+    if (!st.radios.length) host.innerHTML = '<div class="muted">no interfaces</div>';
+  }
+  st.radios.forEach((r, i) => {
+    radioCards[i].text.innerHTML = `
+      <div class="top"><span><span class="band ${bandCls(r.band)}">${esc(r.band)}</span>
+        ch ${esc(r.channel)} · ${esc(r.width)} MHz</span>
+        <span class="muted">${esc(r.iface)}${r.link != null ? " · link " + esc(r.link) : ""}</span></div>
+      <div class="muted">${esc(r.freq)} MHz${r.ssid ? " · " + esc(r.ssid) : ""}</div>
+      <div class="kv">
+        <span>TX power</span><span>${fmt(r.txpower, 1, " dBm")}</span>
+        <span>Noise</span><span>${fmt(r.noise, 0, " dBm")}</span>
+        <span>Stations</span><span>${r.stations}${r.stations_unlinked ? ` <span class="muted">(+${r.stations_unlinked} link unknown)</span>` : ""}</span>
+      </div>
+      ${busyBar(r)}`;
+    radioCards[i].panel?.update();
+  });
+}
+
+function linkCard(s, l) {
+  return `<div class="card">
+    <div><span class="band ${bandCls(l.band)}">${esc(l.band || "link")}</span> link ${l.id}
+      <span class="muted">${l.channel != null ? "ch " + esc(l.channel) : ""} ${esc(l.addr || "")}</span></div>
+    <div class="kv">
+      <span>Signal</span><span class="${sigCls(l.signal)}">${fmt(l.signal, 0, " dBm")} <span class="muted">(SNR ${fmt(l.snr, 0, " dB")})</span></span>
+      <span>TX</span><span>${fmt(l.mbps_tx, 1, " Mb/s")}</span>
+      <span>Retries</span><span>${fmt(l.retry_pct, 1, " %")}</span>
+      <span>Rate</span><span>${rateStr(l.tx_rate)}</span>
+    </div></div>`;
+}
+
+// the row shows the IPv4 plus one global IPv6; the detail line below lists every address
+function staIps(s) {
+  const ips = (s.ips || []).filter(a => !/^fe80:/i.test(a));
+  const shown = [ips.find(a => !a.includes(":")), ips.find(a => a.includes(":"))].filter(Boolean);
+  return shown.length ? ` <span class="muted" title="${esc((s.ips || []).join("\n"))}">${shown.map(esc).join(" · ")}</span>` : "";
+}
+
+function renderStas(st) {
+  let h = `<tr><th>Station</th><th>Iface</th><th class="num">Signal</th><th class="num">SNR</th><th class="num">TX Mb/s</th>
+    <th class="num">RX Mb/s</th><th class="num">Retry %</th><th>TX rate</th><th>Links</th></tr>`;
+  for (const s of st.stations) {
+    const exp = open.has(s.mac);
+    h += `<tr class="sta" data-mac="${esc(s.mac)}"><td>${exp ? "▾" : "▸"} ${s.name ? `<b>${esc(s.name)}</b> ` : ""}${esc(s.mac)}${staIps(s)}
+      ${s.mlo ? '<span class="pill mlo">MLO</span>' : ""}</td><td>${esc(s.iface)}</td>
+      <td class="num ${sigCls(s.signal)}">${fmt(s.signal, 0)}</td><td class="num">${fmt(s.snr, 0)}</td>
+      <td class="num">${fmt(s.mbps_tx, 1)}</td><td class="num">${fmt(s.mbps_rx, 1)}</td>
+      <td class="num">${fmt(s.retry_pct, 1)}</td><td>${rateStr(s.tx_rate)}</td>
+      <td>${s.links.map(l => `<span class="band ${bandCls(l.band)}">${esc(l.band || l.id)}</span>`).join(" ") || "–"}</td></tr>`;
+    if (exp) {
+      h += `<tr class="detail"><td colspan="9">
+        <div class="muted">${(s.ips || []).length ? "addresses " + (s.ips || []).map(esc).join(", ") + " · " : ""}connected ${fmt(s.connected_s, 0, " s")} · inactive ${fmt(s.inactive_ms, 0, " ms")}
+          · chains ${esc((s.chains || []).join(", ") || "–")}${s.airtime_weight ? " · airtime weight " + s.airtime_weight : ""} · ${s.authorized ? "authorized" : ""}</div>
+        ${s.links.length ? `<div class="links" style="margin-top:8px">${s.links.map(l => linkCard(s, l)).join("")}</div>` : ""}
+        <div data-stav="${esc(s.mac)}"></div></td></tr>`;
+    }
+  }
+  $("stas").innerHTML = st.stations.length ? h : '<tr><td class="muted">no stations associated</td></tr>';
+  // the chart blocks live outside the rebuilt HTML so their canvases keep hover handlers and hover state
+  const byMac = new Map(st.stations.map(s => [s.mac, s]));
+  for (const mac of [...staViews.keys()]) if (!open.has(mac) || !byMac.has(mac)) staViews.delete(mac);
+  $("stas").querySelectorAll("div[data-stav]").forEach(ph => {
+    const v = staView(ph.dataset.stav);
+    ph.replaceWith(v.el); v.s = byMac.get(v.mac); v.update();
+  });
+}
+
+// ---- station detail: Download / Upload / Signal / SNR, laid out like the Traffic charts, hover synced across all four.
+// Raw samples only (the daemon keeps ~10 min of them; the averaged tiers keep SNR and retries but not signal or per-link rates).
+const STA_RANGE = 600;
+const staViews = new Map();   // mac -> chart block
+const nanStr = (v, f) => Number.isNaN(v) ? "–" : f(v);
+const fmtDbm = v => Math.round(v) + " dBm", fmtDb = v => Math.round(v) + " dB";
+/** y range for a line chart: whole multiples of `step` around the data, `def` when there is none. */
+function lineBounds(arrs, step, def, floor = -Infinity) {
+  const v = arrs.flat().filter(x => !Number.isNaN(x));
+  if (!v.length) return def;
+  let lo = Math.max(floor, Math.floor((Math.min(...v) - 2) / step) * step), hi = Math.ceil((Math.max(...v) + 2) / step) * step;
+  if ((hi - lo) / step % 2) lo > floor ? lo -= step : hi += step;   // even number of steps: the mid gridline lands on a round value
+  return [lo, hi];
+}
+function staView(mac) {
+  let v = staViews.get(mac);
+  if (v) return v;
+  const el = document.createElement("div");
+  el.className = "card"; el.style.marginTop = "8px";
+  const cv = (r, what) => `<canvas data-r="${r}" class="chart sm" tabindex="0" role="img" aria-label="${what} of ${esc(mac)} over the last ${fmtSpan(STA_RANGE)}"></canvas>`;
+  el.innerHTML = `<h2>Last ${fmtSpan(STA_RANGE)} <span class="muted" style="text-transform:none">(hover for values)</span></h2>
+    <div class="pt"><b>Download</b> <span class="muted">AP → station</span></div>${cv("down", "Download throughput")}
+    <div class="pt"><b>Upload</b> <span class="muted">station → AP</span></div>${cv("up", "Upload throughput")}
+    <div class="pt"><b>Signal</b> <span class="muted">dBm, as heard by the AP</span></div>${cv("sig", "Signal")}
+    <div class="pt"><b>SNR</b> <span class="muted">dB above the link's noise floor</span></div>${cv("snr", "SNR")}
+    <div class="legend static" data-r="legend"></div>`;
+  const R = n => el.querySelector(`[data-r="${n}"]`);
+  const P = {down: {cv: R("down"), fmtY: fmtRate}, up: {cv: R("up"), fmtY: fmtRate},
+    sig: {cv: R("sig"), fmtY: fmtDbm}, snr: {cv: R("snr"), fmtY: fmtDb, xlabels: true}};
+  v = {el, mac, hover: -1, s: null};
+  const draw = () => { for (const o of Object.values(P)) { o.hover = v.hover; drawPanel(o); } };
+  v.update = () => {
+    if (v.hover >= 0 || !v.s) return;   // frozen while the pointer is on it
+    const s = v.s, g = makeGrid(P.down.cv.clientWidth - 64, srvNow, STA_RANGE, null), b = k => bucket(hist[k] || [], g);
+    const base = "sta:" + mac;
+    // one series per MLO link (coloured by band), else the station itself
+    const ser = s.links.length ? s.links.map((l, j) => ({label: `${l.band || "?"} link ${l.id}`, color: BAND_VAR[l.band] || "--s" + (j % NSLOT + 1),
+      tx: b(`${base}:l${l.id}:tx`), sig: b(`${base}:l${l.id}:sig`), snr: b(`${base}:l${l.id}:snr`)}))
+      : [{label: "station", color: "--accent", tx: b(base + ":tx"), sig: b(base + ":sig"), snr: b(base + ":snr")}];
+    const rx = b(base + ":rx"), txTot = s.links.length ? Array.from({length: g.n}, (_, i) => ser.reduce((a, d) => a + (d.tx[i] > 0 ? d.tx[i] : 0), 0)) : ser[0].tx;
+    const has = Array.from({length: g.n}, (_, i) => !Number.isNaN(rx[i]) || ser.some(d => ["tx", "sig", "snr"].some(k => !Number.isNaN(d[k][i]))));
+    const colors = ser.map(d => d.color), ev = evMarks(g), upC = s.links.length ? "--s3" : "--accent";   // upload is the station total: not a link colour
+    const [slo, shi] = lineBounds(ser.map(d => d.sig), 10, [-90, -30]), [nlo, nhi] = lineBounds(ser.map(d => d.snr), 10, [0, 60], 0);
+    Object.assign(P.down, {g, has, events: ev, colors, stacks: i => ser.map(d => d.tx[i]), max: niceMax(Math.max(0, ...txTot.filter(x => x >= 0)))});
+    Object.assign(P.up, {g, has, events: ev, colors: [upC], stacks: i => [rx[i]], max: niceMax(Math.max(0, ...rx.filter(x => x >= 0)))});
+    Object.assign(P.sig, {g, has, events: ev, colors, lines: ser.map(d => d.sig), min: slo, max: shi});
+    Object.assign(P.snr, {g, has, events: ev, colors, lines: ser.map(d => d.snr), min: nlo, max: nhi});
+    Object.assign(v, {g, ser, rx, txTot, has});
+    R("legend").innerHTML = s.links.length ? ser.map(d => `<span><i class="sw" style="background:var(${d.color})"></i>${esc(d.label)}</span>`).join("")
+      + `<span><i class="sw" style="background:var(${upC})"></i>upload (station total)</span>` : "";
+    draw();
+  };
+  const tip = (i, x, y) => {
+    const mlo = v.s.links.length > 0;
+    const rows = v.ser.map(d => ({color: d.color, name: d.label, vals: [nanStr(d.tx[i], fmtRate), mlo ? "" : nanStr(v.rx[i], fmtRate), nanStr(d.sig[i], fmtDbm), nanStr(d.snr[i], fmtDb)]}));
+    if (mlo) rows.push({name: "Total", total: true, vals: [fmtRate(v.txTot[i]), nanStr(v.rx[i], fmtRate), "", ""]});
+    if (!v.has[i]) rows.splice(0, rows.length, {name: "no data", vals: ["", "", "", ""]});
+    const a = v.g.t0 + i * v.g.colSec;
+    showTip(colRange(v.g)(i), ["↓ down", "↑ up", "signal", "SNR"], rows, evMarks({t0: a, t1: a + v.g.colSec}).map(e => e.msg), x, y);
+  };
+  for (const o of Object.values(P)) attach(o, (i, x, y) => { if (!v.g) return; v.hover = i; draw(); tip(i, x, y); },
+    () => { if (v.hover < 0) return; v.hover = -1; hideTip(); v.update(); });
+  staViews.set(mac, v);
+  return v;
+}
+const updateStaViews = () => staViews.forEach(v => v.update());
+
+function renderHw(st) {
+  const txs = st.hw.flatMap(h => h.tx.map(t => ({...t, dev: h.phy})));
+  $("tx").innerHTML = txs.map(t => {
+    const am = t.amsdu || [], tot = am.reduce((a, b) => a + b, 0) || 1;
+    return `<div class="card"><b>${esc(t.phy)}</b> <span class="muted">band ${t.band}</span>
+      <div class="kv"><span>Attempts</span><span>${esc(t.attempts)}</span>
+      <span>Success</span><span>${esc(t.success)}</span>
+      <span>PER</span><span>${fmt(t.per, 0, " %")}</span><span>BA miss</span><span>${esc(t.ba_miss)}</span></div>
+      <div class="bar"><i style="width:${Math.min(100, t.per || 0)}%;background:var(--bad)"></i></div>
+      <div class="muted" style="margin-top:6px">A-MSDU size histogram</div>
+      <div class="hist">${am.map((v, i) => `<i title="${i + 1} MSDU: ${v}" style="height:${Math.max(2, v / tot * 100)}%"></i>`).join("")}</div></div>`;
+  }).join("") || '<div class="muted">no tx_stats (debugfs unreadable?)</div>';
+
+  let m = "";
+  for (const h of st.hw) {
+    if (h.queues.length) m += `<h2>${esc(h.phy)} xmit queues</h2><div class="scroll"><table><tr><th>queue</th><th class="num">queued</th><th class="num">head</th><th class="num">tail</th></tr>` +
+      h.queues.map(q => `<tr><td>${esc(q.queue)}</td><td class="num">${q.queued}</td><td class="num">${q.head}</td><td class="num">${q.tail}</td></tr>`).join("") + "</table></div>";
+    if (h.twt.length) m += `<h2 style="margin-top:12px">TWT flows</h2><div class="scroll"><table><tr><th class="num">wcid</th><th class="num">id</th><th>flags</th><th class="num">exp</th><th class="num">mantissa</th><th class="num">duration</th></tr>` +
+      h.twt.map(t => `<tr><td class="num">${t.wcid}</td><td class="num">${t.id}</td><td>${esc(t.flags)}</td><td class="num">${t.exp}</td><td class="num">${t.mantissa}</td><td class="num">${t.duration}</td></tr>`).join("") + "</table></div>";
+    if (h.rdd) m += `<h2 style="margin-top:12px">DFS background radar (rdd_monitor)</h2><pre>${esc(h.rdd)}</pre>`;
+  }
+  $("misc").innerHTML = m || '<div class="muted">nothing to show</div>';
+}
+
+
+// ------------------------------------------------------------- charts ----
+// Stacked-bar time series on canvas, shared by the Live and History tabs. A range is served from the
+// raw 2 s samples (tier null) or from one of the daemon's averaged tiers; columns are re-bucketed to ~5 px.
+// A tier point is [t, mean, extreme]: the extreme is the busiest sample of the slot (the worst for SNR).
+const TIER = {"1m": {secs: 60, every: 30e3, finer: null}, "10m": {secs: 600, every: 120e3, finer: "1m"}, "1h": {secs: 3600, every: 300e3, finer: "10m"}};
+const tierData = {};                   // name -> {data: {key: [[t, mean, ext]]}, at}
+const meta = {stations: {}, events: [], at: 0};   // saved with the history: station details, notable events
+const BAND_ORDER = ["2.4G", "5G", "6G", "MLD", "?"];
+const BAND_VAR = {"2.4G": "--b24", "5G": "--b5", "6G": "--b6"};
+const NSLOT = 7;                       // categorical colors; the rest folds into "Other"
+const MAX_LANES = 20;
+let srvNow = Date.now() / 1000, pollSec = 2, lastSt = null;
+const cssv = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const trimZ = t => t.includes(".") ? t.replace(/0+$/, "").replace(/\.$/, "") : t;
+const views = [];
+
+function fmtRate(m) {
+  if (!(m > 0)) return "0";
+  if (m >= 1000) return trimZ((m / 1000).toFixed(2)) + " Gb/s";
+  if (m >= 100) return m.toFixed(0) + " Mb/s";
+  if (m >= 1) return trimZ(m.toFixed(1)) + " Mb/s";
+  return Math.max(1, Math.round(m * 1000)) + " kb/s";
+}
+function fmtVol(mb) {
+  if (!(mb > 0)) return "0";
+  if (mb >= 1e6) return trimZ((mb / 1e6).toFixed(2)) + " TB";
+  if (mb >= 1e3) return trimZ((mb / 1e3).toFixed(2)) + " GB";
+  if (mb >= 1) return trimZ(mb.toFixed(1)) + " MB";
+  return Math.max(1, Math.round(mb * 1000)) + " kB";
+}
+const fmtPct = v => trimZ((+v).toFixed(v < 10 ? 1 : 0)) + " %";
+const fmtSpan = sec => sec < 90 ? Math.round(sec) + " s" : sec < 5400 ? Math.round(sec / 60) + " min" : sec < 172800 ? trimZ((sec / 3600).toFixed(1)) + " h" : trimZ((sec / 86400).toFixed(1)) + " days";
+function niceMax(v, floor = 0) {
+  v = Math.max(v, floor);
+  if (!(v > 0) || !isFinite(v)) return 1;
+  const e = 10 ** Math.floor(Math.log10(v)), m = v / e;
+  return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 6 ? 6 : m <= 8 ? 8 : 10) * e;
+}
+const clock = (t, secs) => new Date(t * 1000).toLocaleTimeString([], secs ? {hour: "2-digit", minute: "2-digit", second: "2-digit"} : {hour: "2-digit", minute: "2-digit"});
+const dayOf = t => new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric"});
+const stamp = (t, g) => g.colSec >= 43200 ? dayOf(t) : g.t1 - g.t0 > 43200 ? dayOf(t) + " " + clock(t, false) : clock(t, g.colSec < 60);
+const finite = a => a.filter(x => Number.isFinite(x));
+const maxOf = a => { const v = finite(a); return v.length ? Math.max(...v) : NaN; };
+const quant = (a, q) => { const v = finite(a).sort((x, y) => x - y); return v.length ? v[Math.floor(q * (v.length - 1))] : NaN; };
+
+async function fetchTier(name, force) {
+  const d = tierData[name] || (tierData[name] = {data: {}, at: 0});
+  if (!force && Date.now() - d.at < TIER[name].every) return;
+  d.at = Date.now();
+  try { d.data = await (await fetch("/api/history?tier=" + name, {cache: "no-store"})).json(); } catch (e) {}
+}
+async function fetchMeta(force) {
+  if (!force && Date.now() - meta.at < 30e3) return;
+  meta.at = Date.now();
+  try {
+    const m = await (await fetch("/api/history/meta", {cache: "no-store"})).json();
+    meta.stations = m.stations || {}; meta.events = m.events || [];
+  } catch (e) {}
+}
+
+/** Points of one series for a range served from `tier`: that tier, then the next finer one for the newest slots. */
+function points(key, tier) {
+  if (!tier) return hist[key] || [];
+  const own = (tierData[tier]?.data || {})[key] || [], fine = TIER[tier].finer;
+  const last = own.length ? own[own.length - 1][0] + TIER[tier].secs / 2 : -Infinity;
+  return own.concat(points(key, fine).filter(p => p[0] > last));
+}
+/** Every series name the range can draw from (the raw samples plus the tier and its finer ones). */
+function seriesKeys(tier) {
+  const keys = new Set(Object.keys(hist));
+  for (let t = tier; t; t = TIER[t].finer) Object.keys(tierData[t]?.data || {}).forEach(k => keys.add(k));
+  return keys;
+}
+
+const bandOfFreq = f => f < 3000 ? "2.4G" : f < 5925 ? "5G" : "6G";
+const chanOfFreq = f => f < 3000 ? (f === 2484 ? 14 : (f - 2407) / 5) : f < 5925 ? (f - 5000) / 5 : f === 5935 ? 2 : (f - 5950) / 5;
+/** What is known about a MAC: from the live sample, else from the station details kept with the history. */
+function staInfo(mac) {
+  const live = lastSt?.stations.find(s => s.mac === mac), m = meta.stations[mac] || {};
+  const ips = (live?.ips?.length ? live.ips : m.ips) || [];
+  return {name: live?.name || m.name || "", ips, ip4: ips.find(a => !a.includes(":")) || "", mlo: live ? live.mlo : !!m.mlo,
+    bands: m.bands || [], live: !!live, rand: (parseInt(mac.slice(0, 2), 16) & 2) !== 0};
+}
+const staLabel = mac => { const i = staInfo(mac); return i.name || i.ip4 || mac; };
+
+/** Column grid: n columns of colSec seconds ending at now; tier columns are multiples of the tier slot. */
+function makeGrid(w, now, range, tier) {
+  const maxCols = Math.max(20, Math.floor(w / 5));
+  if (!tier) {
+    // Columns are whole multiples of the poll interval and sit on fixed clock times, so a column
+    // holds the same samples on every redraw and a finished (past) bar never changes height.
+    const poll = Math.max(pollSec, .2), colSec = poll * Math.max(1, Math.ceil(range / poll / maxCols)), n = Math.ceil(range / colSec);
+    const t1 = (Math.floor(now / colSec) + 1) * colSec;
+    return {n, colSec, t0: t1 - n * colSec, t1};
+  }
+  const slot = TIER[tier].secs, colSec = slot * Math.max(1, Math.ceil(range / slot / maxCols)), n = Math.ceil(range / colSec);
+  const t1 = (Math.floor(now / colSec) + 1) * colSec;
+  return {n, colSec, t0: t1 - n * colSec, t1};
+}
+function bucket(pts, g) {
+  const sum = new Float64Array(g.n), cnt = new Uint16Array(g.n);
+  for (const [t, v] of pts) {
+    const i = Math.floor((t - g.t0) / g.colSec);
+    if (i >= 0 && i < g.n) { sum[i] += v; cnt[i]++; }
+  }
+  return Array.from(sum, (x, i) => cnt[i] ? x / cnt[i] : NaN);
+}
+/** Per column, the largest slot extreme (with low, the smallest); a raw sample is its own extreme. */
+function bucketExt(pts, g, low) {
+  const out = new Array(g.n).fill(NaN);
+  for (const p of pts) {
+    const i = Math.floor((p[0] - g.t0) / g.colSec), x = p.length > 2 ? p[2] : p[1];
+    if (i >= 0 && i < g.n && !(low ? x >= out[i] : x <= out[i])) out[i] = x;
+  }
+  return out;
+}
+const addNaN = (a, b) => a.map((x, i) => Number.isNaN(x) ? b[i] : Number.isNaN(b[i]) ? x : x + b[i]);
+const sumOf = a => a.reduce((s, v) => s + (v > 0 ? v : 0), 0);
+
+function xticks(g, w) {
+  const span = g.t1 - g.t0, want = Math.max(2, Math.floor(w / 70));
+  const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000, 5184000, 7776000, 15552000].find(s => span / s <= want) || 15552000;
+  const off = t => -new Date(t * 1000).getTimezoneOffset() * 60, out = [];   // local time, per tick: DST shifts the offset
+  for (let k = Math.ceil((g.t0 + off(g.t0)) / step); ; k++) {
+    let t = k * step - off(g.t0);
+    t = k * step - off(t);
+    if (t >= g.t1) break;
+    if (t >= g.t0) {
+      const d = new Date(t * 1000), midnight = d.getHours() === 0 && d.getMinutes() === 0;
+      out.push({t, label: step >= 86400 || (midnight && span > 129600) ? dayOf(t) : clock(t, false)});
+    }
+  }
+  return out;
+}
+function drawXLabels(c, g, ML, pw, y, W, MR) {
+  c.fillStyle = cssv("--muted"); c.textAlign = "center"; c.textBaseline = "top";
+  for (const tk of xticks(g, pw)) {
+    const x = ML + (tk.t - g.t0) / (g.t1 - g.t0) * pw;
+    c.fillText(tk.label, Math.min(Math.max(x, ML + 14), W - MR - 14), y);
+  }
+}
+function hatchPattern(c, color) {
+  const h = document.createElement("canvas"); h.width = h.height = 8;
+  const x = h.getContext("2d"); x.strokeStyle = color; x.globalAlpha = .6; x.lineWidth = 1;
+  x.beginPath(); x.moveTo(0, 8); x.lineTo(8, 0); x.moveTo(-2, 2); x.lineTo(2, -2); x.moveTo(6, 10); x.lineTo(10, 6); x.stroke();
+  return c.createPattern(h, "repeat");
+}
+/** Hatch every run of columns without data; a wide run in the middle says so in words. */
+function hatchGaps(c, has, ML, MT, cw, ph, line, muted) {
+  const first = has.indexOf(true), hp = hatchPattern(c, line);
+  for (let i = 0; i < has.length;) {
+    if (has[i]) { i++; continue; }
+    let j = i;
+    while (j < has.length && !has[j]) j++;
+    c.fillStyle = hp; c.fillRect(ML + i * cw, MT, (j - i) * cw, ph);
+    if (first >= 0 && i > first && (j - i) * cw >= 70) {
+      c.fillStyle = muted; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText("no data", ML + (i + j) / 2 * cw, MT + ph / 2);
+    }
+    i = j;
+  }
+  return first;
+}
+const markColor = e => cssv(e.kind === "system" ? "--muted" : "--warn");
+
+/**
+ * o: {cv, g, stacks(i)->[value per series], colors[], max, fmtY, has[], hover, xlabels, events[]}; sets o.lay.
+ * With o.lines ([values per column] per series) it draws lines over o.min..o.max instead of stacked bars.
+ * o.peaks (a value per column) draws a tick at each column's busiest sample; o.floor a dashed level line.
+ */
+function drawPanel(o) {
+  const cv = o.cv, dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const lo = o.min || 0, ML = 58, MR = 6, MT = 8, MB = o.xlabels ? 20 : 6, pw = W - ML - MR, ph = H - MT - MB, cw = pw / o.g.n;
+  o.lay = {ML, MT, pw, ph, cw};
+  const line = cssv("--line"), muted = cssv("--muted"), card = cssv("--card");
+  const Y = v => MT + ph - Math.max(0, Math.min(1, (v - lo) / (o.max - lo))) * ph;
+  c.font = "11px system-ui, sans-serif"; c.lineWidth = 1; c.strokeStyle = line; c.fillStyle = muted;
+  c.textAlign = "right"; c.textBaseline = "middle";
+  for (const f of [0, .5, 1]) {
+    const y = Math.round(MT + ph - f * ph) + .5;
+    c.beginPath(); c.moveTo(ML, y); c.lineTo(W - MR, y); c.stroke();
+    c.fillText(o.fmtY(lo + (o.max - lo) * f), ML - 6, Math.min(Math.max(y, MT + 6), MT + ph - 4));
+  }
+  if (hatchGaps(c, o.has, ML, MT, cw, ph, line, muted) < 0) {
+    c.fillStyle = muted; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(o.empty || "no data yet", ML + pw / 2, MT + ph / 2);
+  }
+  const cols = o.colors.map(cssv), bw = Math.max(1, cw - (cw >= 4 ? 1 : 0));
+  if (o.lines) {
+    c.lineWidth = 1.5; c.lineJoin = "round";
+    o.lines.forEach((vals, j) => {
+      c.strokeStyle = c.fillStyle = cols[j]; c.beginPath();
+      let pen = false;
+      vals.forEach((v, i) => {
+        if (Number.isNaN(v)) { pen = false; return; }
+        const x = ML + (i + .5) * cw, y = Y(v);
+        if (Number.isNaN(vals[i - 1] ?? NaN) && Number.isNaN(vals[i + 1] ?? NaN)) c.fillRect(x - 1.5, y - 1.5, 3, 3);   // lone sample
+        pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true;
+      });
+      c.stroke();
+    });
+    c.lineWidth = 1;
+  }
+  else for (let i = 0; i < o.g.n; i++) {
+    const vals = o.stacks(i), x = ML + i * cw;
+    let y = MT + ph;
+    for (let j = 0; j < vals.length; j++) {
+      if (!(vals[j] > 0)) continue;
+      const h = Math.max(1, Math.min(y - MT, vals[j] / o.max * ph));
+      y -= h; c.fillStyle = cols[j]; c.fillRect(x, y, bw, h);
+      if (h >= 3) { c.fillStyle = card; c.fillRect(x, y, bw, 1); }   // 1 px surface gap between segments
+    }
+  }
+  if (o.peaks) {
+    c.fillStyle = cssv("--fg"); c.globalAlpha = .55;
+    o.peaks.forEach((v, i) => { if (v > 0) c.fillRect(ML + i * cw, Math.round(Y(v)) - 1, bw, 2); });
+    c.globalAlpha = 1;
+  }
+  if (o.floor > lo) {
+    const y = Math.round(Y(o.floor)) + .5;
+    c.strokeStyle = cssv("--fg"); c.globalAlpha = .5; c.setLineDash([2, 3]);
+    c.beginPath(); c.moveTo(ML, y); c.lineTo(W - MR, y); c.stroke();
+    c.setLineDash([]); c.globalAlpha = 1;
+  }
+  if (o.hover >= 0) { c.globalAlpha = .12; c.fillStyle = cssv("--fg"); c.fillRect(ML + o.hover * cw, MT, cw, ph); c.globalAlpha = 1; }
+  c.setLineDash([3, 3]);
+  for (const e of o.events || []) {
+    const x = Math.round(ML + (e.t - o.g.t0) / (o.g.t1 - o.g.t0) * pw) + .5;
+    c.strokeStyle = markColor(e); c.beginPath(); c.moveTo(x, MT); c.lineTo(x, MT + ph); c.stroke();
+  }
+  c.setLineDash([]);
+  if (o.xlabels) drawXLabels(c, o.g, ML, pw, MT + ph + 5, W, MR);
+}
+
+const colAt = (o, ev) => {
+  if (!o.lay) return -1;
+  const x = ev.clientX - o.cv.getBoundingClientRect().left - o.lay.ML, i = Math.floor(x / o.lay.cw);
+  return x >= 0 && i < o.g.n ? i : -1;
+};
+/** Events to mark on time charts: channel / DFS / firmware changes and daemon starts, from the saved history and the live log. */
+const MARK_KINDS = new Set(["channel", "dfs", "firmware"]);
+const isMark = e => MARK_KINDS.has(e.kind) || (e.kind === "system" && e.msg.startsWith("monitoring started"));
+function evMarks(g) {
+  const seen = new Set(), out = [];
+  for (const e of meta.events.concat(events)) {
+    if (!isMark(e) || e.ts < g.t0 || e.ts >= g.t1) continue;
+    const k = Math.round(e.ts) + "|" + e.msg;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({t: e.ts, msg: e.kind === "system" ? e.msg.replace("monitoring started", "monitor (re)started") : e.msg, kind: e.kind});
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+const notesIn = (marks, a, b) => marks.filter(e => e.t >= a && e.t < b).map(e => e.msg);
+
+// ---- tooltip (all text goes through textContent: names come from the radio / network)
+const tipEl = $("tip");
+function showTip(head, heads, rows, notes, x, y) {
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const t = el("table"), hr = el("tr"); hr.append(el("th"));
+  for (const h of heads) hr.append(el("th", "", h));
+  t.append(hr);
+  for (const r of rows) {
+    const tr = el("tr", r.total ? "tot" : ""), nm = el("td");
+    if (r.color) { const k = el("i", "k"); k.style.background = `var(${r.color})`; nm.append(k); }
+    nm.append(document.createTextNode(r.name)); tr.append(nm);
+    for (const v of r.vals) tr.append(el("td", "n", v));
+    t.append(tr);
+  }
+  tipEl.replaceChildren(el("div", "th", head), t, ...notes.map(n => el("div", "ev", "⚑ " + n))); tipEl.hidden = false;
+  const r = tipEl.getBoundingClientRect();
+  tipEl.style.left = Math.max(4, Math.min(x + 14, innerWidth - r.width - 4)) + "px";
+  tipEl.style.top = Math.max(4, y + 14 + r.height > innerHeight ? y - r.height - 10 : y + 14) + "px";
+}
+const hideTip = () => { tipEl.hidden = true; };
+const colRange = g => i => { const a = g.t0 + i * g.colSec; return stamp(a, g) + " – " + stamp(a + g.colSec, g); };
+const NO_DATA = {name: "no data (the monitor was not running)", vals: [""]};
+/** Why column i has no data: before the first column with data the history had not started. */
+const noData = (i, first) => i < first || first < 0 ? "no data (before the history starts)" : NO_DATA.name;
+
+/** Pointer + arrow-key hover for a canvas panel; leave() when the pointer or focus goes away. */
+function attach(o, move, leave) {
+  const at = (i, ev) => {
+    const r = o.cv.getBoundingClientRect();
+    move(i, ev ? ev.clientX : r.left + o.lay.ML + (i + .5) * o.lay.cw, ev ? ev.clientY : r.top + r.height / 2);
+  };
+  o.cv.addEventListener("pointermove", ev => { const i = colAt(o, ev); i < 0 ? leave() : at(i, ev); });
+  o.cv.addEventListener("pointerleave", leave);
+  o.cv.addEventListener("blur", leave);
+  o.cv.addEventListener("keydown", ev => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    ev.preventDefault();
+    const cur = o.hover >= 0 ? o.hover : o.g.n;
+    at(Math.max(0, Math.min(o.g.n - 1, cur + (ev.key === "ArrowLeft" ? -1 : 1))));
+  });
+}
+
+/**
+ * Airtime busy of one radio link as stacked tx / rx / other bars. keys: the link's `chan:<if>:<freq>` series,
+ * one per channel it has used, joined into one timeline (oldest channel first). rng() -> [seconds, tier].
+ * opts.peaks() -> draw each column's busiest sample; opts.summary: an element for the period's figures
+ * (average, peak, neighbour share, idle TX floor, throughput per airtime of opts.band); update() redraws.
+ */
+function utilPanel(cv, keys, rng, opts = {}) {
+  keys = [].concat(keys);
+  const o = {cv, hover: -1, xlabels: true, fmtY: fmtPct, colors: ["--s1", "--s3", "--other"]};
+  const all = (s, tier) => keys.flatMap(k => points(k + ":" + s, tier));
+  o.update = () => {
+    if (o.hover >= 0) return;   // frozen while the pointer is on it
+    const [secs, tier] = rng(), g = makeGrid(cv.clientWidth - 64, srvNow, secs, tier), busy = all("busy", tier);
+    o.g = g; o.busy = bucket(busy, g); o.tx = bucket(all("tx", tier), g); o.rx = bucket(all("rx", tier), g);
+    o.peak = bucketExt(busy, g);
+    o.has = o.busy.map(v => !Number.isNaN(v));
+    o.stacks = i => [o.tx[i] || 0, o.rx[i] || 0, Math.max(0, o.busy[i] - (o.tx[i] || 0) - (o.rx[i] || 0))];
+    o.peaks = opts.peaks?.() ? o.peak : null;
+    o.max = niceMax(Math.max(0, ...finite(o.peaks || o.busy)), 10);
+    // which channel each column was on, and a mark where it changed
+    o.chan = new Array(g.n).fill(null);
+    for (const k of keys) { const f = +k.split(":").pop(); bucket(points(k + ":busy", tier), g).forEach((v, i) => { if (!Number.isNaN(v)) o.chan[i] = f; }); }
+    const marks = [];
+    let prev = null;
+    o.chan.forEach((f, i) => { if (f == null) return; if (prev != null && f !== prev) marks.push({t: g.t0 + i * g.colSec, kind: "channel", msg: `channel ${chanOfFreq(prev)} → ${chanOfFreq(f)}`}); prev = f; });
+    o.events = keys.length > 1 || opts.summary ? marks.concat(evMarks(g).filter(e => e.kind === "system")) : [];
+    const tx = finite(o.tx);
+    o.floor = opts.summary && tx.length >= 20 ? quant(tx, .05) : NaN;
+    if (opts.summary) summarize(tier, g);
+    drawPanel(o);
+  };
+  function summarize(tier, g) {
+    let sb = 0, so = 0, n = 0;
+    o.busy.forEach((b, i) => { if (Number.isNaN(b)) return; n++; sb += b; so += Math.max(0, b - (o.tx[i] || 0) - (o.rx[i] || 0)); });
+    if (!n) { opts.summary.innerHTML = ""; return; }
+    const avg = sb / n, pk = Math.max(maxOf(o.peak), maxOf(o.busy)), other = sb ? so / sb * 100 : 0;
+    // client throughput moved per % of airtime this AP used above its idle floor
+    const traffic = addNaN(bucket(points(`agg:${opts.band}:tx`, tier), g), bucket(points(`agg:${opts.band}:rx`, tier), g)), eff = [];
+    traffic.forEach((t, i) => { const air = (o.tx[i] || 0) + (o.rx[i] || 0) - (o.floor || 0); if (t > 1 && air > .2) eff.push(t / air * 100); });
+    const parts = [`average busy <b>${fmtPct(avg)}</b>`, `peak <b>${fmtPct(pk)}</b>`,
+      `<span title="Busy time that was neither this radio's TX nor RX: overlapping networks it could not decode, interference, noise.">other busy <b>${Math.round(other)} %</b> of busy time</span>`];
+    if (o.floor > 0) parts.push(`<span title="The 5th percentile of this radio's TX share: what it transmits with no clients (beacons, probe responses). Dashed line.">idle TX floor <b>${fmtPct(o.floor)}</b></span>`);
+    if (eff.length >= 5) parts.push(`<span title="Client throughput on this band divided by the airtime this AP used above its idle floor, median over ${eff.length} columns with more than 1 Mb/s. A rough ceiling: it depends on the clients' rates and the traffic mix.">≈ <b>${fmtRate(quant(eff, .5))}</b> per 100 % airtime</span>`);
+    let h = parts.join(" · ");
+    if (other > 50 && so / n > 2) h += `<div class="warnline">Most of the busy time is other networks or interference, not this AP. The Channel planner (Wi-Fi tab) compares channels.</div>`;
+    opts.summary.innerHTML = h;
+  }
+  attach(o, (i, x, y) => {
+    o.hover = i; drawPanel(o);
+    const b = o.busy[i], tx = o.tx[i] || 0, rx = o.rx[i] || 0, other = Math.max(0, b - tx - rx);
+    const rows = Number.isNaN(b) ? [{name: noData(i, o.has.indexOf(true)), vals: [""]}] : [
+      {color: "--s1", name: "TX", vals: [fmtPct(tx)]}, {color: "--s3", name: "RX (incl. neighbours)", vals: [fmtPct(rx)]},
+      {color: "--other", name: "Other", vals: [fmtPct(other)]}, {name: "Busy", total: true, vals: [fmtPct(b)]}];
+    if (!Number.isNaN(b) && o.peak[i] > b + .05) rows.push({name: "Peak", vals: [fmtPct(o.peak[i])]});
+    if (o.chan[i] != null && keys.length > 1) rows.unshift({name: "Channel " + chanOfFreq(o.chan[i]), vals: [""]});
+    const a = o.g.t0 + i * o.g.colSec;
+    showTip(colRange(o.g)(i), [""], rows, notesIn(o.events, a, a + o.g.colSec), x, y);
+  }, () => { if (o.hover < 0) return; o.hover = -1; hideTip(); o.update(); });
+  return o;
+}
+const utilLegend = (caption, extra = "") => `<div class="legend static muted" title="Share of the time the channel was busy during each interval (the kernel's survey counters). TX = this radio transmitting, beacons included. RX = this radio receiving: every frame it decodes counts, neighbours' frames too. Other busy = busy time that is neither (signals it could not decode, interference).">
+  <b>${caption}</b>
+  <span><i class="sw" style="background:var(--s1)"></i>TX</span><span><i class="sw" style="background:var(--s3)"></i>RX (incl. neighbours)</span>
+  <span><i class="sw" style="background:var(--other)"></i>other busy</span>${extra}</div>`;
+function utilCanvas(r) {
+  const cv = document.createElement("canvas");
+  cv.className = "chart sm"; cv.tabIndex = 0; cv.setAttribute("role", "img");
+  cv.setAttribute("aria-label", `Channel busy time of the ${r.band} link over time`);
+  return cv;
+}
+const fitText = (c, s, w) => { if (c.measureText(s).width <= w) return s; while (s.length > 1 && c.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; };
+
+/**
+ * One set of controls + traffic chart (+ presence lanes and link quality by station) + channel-load charts
+ * (+ weekly pattern and daily volume) inside `host`. ranges: [[label, seconds, tier]], tier null = raw samples.
+ * `id` keys the remembered choice. opts: {util: false} leaves out channel load, {patterns: true} adds the patterns card.
+ */
+function ChartView(host, id, ranges, defRange, opts = {}) {
+  const ui = {range: defRange, group: "band", peaks: true}, hidden = new Set(), slotOf = new Map();
+  try {
+    const u = JSON.parse(localStorage.getItem("cockpit:ui:" + id) || "{}");
+    if (Number.isInteger(u.range) && ranges[u.range]) ui.range = u.range;
+    if (u.group === "band" || u.group === "sta") ui.group = u.group;
+    if (typeof u.peaks === "boolean") ui.peaks = u.peaks;
+  } catch (e) {}
+  const save = () => { try { localStorage.setItem("cockpit:ui:" + id, JSON.stringify(ui)); } catch (e) {} };
+  const sub = t => `<span class="muted" style="text-transform:none">${t}</span>`;
+  host.innerHTML = `
+    <section class="bar-row"><div class="seg" data-r="range" role="group" aria-label="Time range"></div>
+      <div class="seg" data-r="group" role="group" aria-label="Group traffic by"></div>
+      <div class="seg" data-r="peaks" role="group" aria-label="Bars show"></div><span class="muted" data-r="coverage"></span></section>
+    <section class="card"><h2>Traffic ${sub("(client throughput; hover for per-series values, click a legend entry to hide it)")}</h2>
+      <div class="pt"><b>Download</b> <span class="muted">AP → clients</span></div>
+      <canvas data-r="down" class="chart" tabindex="0" role="img" aria-label="Download throughput over time, stacked"></canvas>
+      <div class="pt"><b>Upload</b> <span class="muted">clients → AP</span></div>
+      <canvas data-r="up" class="chart" tabindex="0" role="img" aria-label="Upload throughput over time, stacked"></canvas>
+      <div class="legend" data-r="legend"></div>
+      <div data-r="lanes" hidden><div class="pt"><b>Connected</b> <span class="muted">when each station was associated with the AP: coloured where connected, grey where it was away, hatched where nothing was recorded</span></div>
+        <canvas data-r="lanecv" class="chart" tabindex="0" role="img" aria-label="When each station was connected"></canvas>
+        <div class="muted" data-r="lanemore" style="font-size:11px"></div></div>
+      <div class="scroll" data-r="stats"></div>
+      <details style="margin-top:8px"><summary class="muted">Table view (per series)</summary><div class="scroll" data-r="table"></div></details>
+    </section>
+    <section class="card" data-r="lq" hidden><h2>Link quality ${sub("(stations shown in the traffic chart)")}</h2>
+      <div class="muted" data-r="lqnone" hidden>No SNR or retry history in this period. They are recorded from this version of the daemon on (history file version 2).</div>
+      <div data-r="lqcharts"><div class="pt"><b>SNR</b> <span class="muted">dB above the noise floor, average per column (hover for the worst sample)</span></div>
+      <canvas data-r="snr" class="chart sm" tabindex="0" role="img" aria-label="SNR per station over time"></canvas>
+      <div class="pt"><b>TX retries</b> <span class="muted">% of frames sent again, while the station was receiving</span></div>
+      <canvas data-r="retry" class="chart sm" tabindex="0" role="img" aria-label="TX retries per station over time"></canvas>
+      <div class="legend static" data-r="lqlegend"></div></div></section>
+    ${opts.util === false ? "" : `<section class="card"><h2>Channel load ${sub("(airtime busy per link; y axis scales to the busiest bar)")}</h2>
+      ${utilLegend("Y axis: airtime busy, % of time", `<span><i class="sw dash"></i>idle TX floor</span>`)}
+      <div class="grid" data-r="util"></div></section>`}
+    ${opts.patterns ? `<section class="card"><h2>Patterns ${sub('(<span data-r="patspan"></span>)')}</h2><div data-r="pat"></div></section>` : ""}`;
+  const R = n => host.querySelector(`[data-r="${n}"]`);
+  const range = () => ranges[ui.range], tier = () => range()[2];
+  const tp = {down: {cv: R("down"), dir: "tx"}, up: {cv: R("up"), dir: "rx", xlabels: true}};
+  let tm = null, thover = -1, legendSig = "", utilSig = "";
+  const util = new Map();   // link id -> panel
+
+  function model(w) {
+    const T = tier(), g = makeGrid(w, srvNow, range()[1], T), keys = seriesKeys(T);
+    const ser = (sid, label, color, k) => {
+      const tx = points(k + ":tx", T), rx = points(k + ":rx", T);
+      return {id: sid, label, color, tx: bucket(tx, g), rx: bucket(rx, g), txPk: bucketExt(tx, g), rxPk: bucketExt(rx, g)};
+    };
+    // the band totals are written on every sample while the monitor runs (0 when idle): no total = no monitor
+    const up = new Array(g.n).fill(false);
+    for (const k of keys) if (/^agg:.+:tx$/.test(k)) bucket(points(k, T), g).forEach((v, i) => { if (!Number.isNaN(v)) up[i] = true; });
+    let defs = [], all = [];
+    if (ui.group === "band") {
+      const bands = new Set();
+      for (const k of keys) { const m = /^agg:(.+):tx$/.exec(k); if (m && m[1] !== "all") bands.add(m[1]); }
+      const ord = b => BAND_ORDER.includes(b) ? BAND_ORDER.indexOf(b) : 99;
+      defs = [...bands].sort((a, b) => ord(a) - ord(b)).map(b => ser(b,
+        b === "MLD" ? "MLO (link unknown)" : b === "?" ? "unknown band" : b.replace("G", " GHz"), BAND_VAR[b] || "--other", "agg:" + b));
+    } else {
+      const macs = new Set();
+      for (const k of keys) { const m = /^sta:([0-9a-f]{2}(?::[0-9a-f]{2}){5}):tx$/i.exec(k); if (m) macs.add(m[1]); }
+      all = [...macs].map(mac => { const d = ser(mac, staLabel(mac), "", "sta:" + mac); d.mac = mac; d.vol = (sumOf(d.tx) + sumOf(d.rx)) * g.colSec / 8; return d; })
+        .filter(d => d.tx.some(v => !Number.isNaN(v)) || d.rx.some(v => !Number.isNaN(v)))
+        .sort((a, b) => b.vol - a.vol);
+      const top = all.filter(d => d.vol > 0).slice(0, NSLOT), keep = new Set(top.map(d => d.id));
+      for (const m of [...slotOf.keys()]) if (!keep.has(m)) slotOf.delete(m);   // survivors keep their color
+      for (const d of top) if (!slotOf.has(d.id)) {
+        const used = new Set(slotOf.values());
+        for (let i = 0; i < NSLOT; i++) if (!used.has(i)) { slotOf.set(d.id, i); break; }
+      }
+      for (const d of top) d.color = "--s" + (slotOf.get(d.id) + 1);
+      defs = top.slice().sort((a, b) => slotOf.get(a.id) - slotOf.get(b.id));
+      const rest = all.filter(d => !keep.has(d.id) && d.vol > 0);
+      if (rest.length) {
+        const nan = new Array(g.n).fill(NaN);
+        defs.push({id: "other", label: `Other (${rest.length})`, color: "--other", txPk: nan, rxPk: nan,
+          tx: rest.reduce((a, d) => addNaN(a, d.tx), nan), rx: rest.reduce((a, d) => addNaN(a, d.rx), nan)});
+      }
+    }
+    const vis = defs.filter(d => !hidden.has(d.id));
+    const has = Array.from({length: g.n}, (_, i) => up[i] || defs.some(d => !Number.isNaN(d.tx[i]) || !Number.isNaN(d.rx[i])));
+    const tot = dir => Array.from({length: g.n}, (_, i) => vis.reduce((s, d) => s + (d[dir][i] > 0 ? d[dir][i] : 0), 0));
+    // the busiest sample of the total (its own series, so a burst is not averaged away by the columns)
+    const allTx = points("agg:all:tx", T), allRx = points("agg:all:rx", T);
+    const pk = !hidden.size && allTx.length ? {tx: bucketExt(allTx, g), rx: bucketExt(allRx, g), from: allTx[0][0]} : null;
+    const first = has.indexOf(true);
+    let down = 0;   // columns without data after the history starts: the monitor was not running
+    for (let i = first + 1; first >= 0 && i < g.n; i++) if (!up[i]) down++;
+    return {g, defs, vis, all, has, up, first, down, tot: {tx: tot("tx"), rx: tot("rx")}, pk};
+  }
+
+  function drawTraffic() {
+    if (!tm) return;
+    const ev = evMarks(tm.g);
+    for (const o of Object.values(tp)) {
+      const peaks = ui.peaks && tm.pk ? tm.pk[o.dir] : null;
+      Object.assign(o, {g: tm.g, stacks: i => tm.vis.map(d => d[o.dir][i]), colors: tm.vis.map(d => d.color), peaks,
+        max: niceMax(Math.max(0, ...tm.tot[o.dir], ...finite(peaks || []))), fmtY: fmtRate, has: tm.has, hover: thover, events: ev});
+      drawPanel(o);
+    }
+  }
+  function trafficTip(i, x, y) {
+    const rows = tm.vis.map(d => ({color: d.color, name: d.label, a: d.tx[i], b: d.rx[i]}))
+      .filter(r => r.a > .0005 || r.b > .0005).sort((p, q) => (q.a || 0) + (q.b || 0) - (p.a || 0) - (p.b || 0))
+      .map(r => ({color: r.color, name: r.name, vals: [fmtRate(r.a), fmtRate(r.b)]}));
+    if (!tm.has[i]) rows.push({name: noData(i, tm.first), vals: ["", ""]});
+    else {
+      if (!rows.length) rows.push({name: "idle", vals: ["", ""]});
+      rows.push({name: "Total (average)", total: true, vals: [fmtRate(tm.tot.tx[i]), fmtRate(tm.tot.rx[i])]});
+      if (tm.pk && (tm.pk.tx[i] > 0 || tm.pk.rx[i] > 0)) rows.push({name: "Peak (busiest sample)", vals: [fmtRate(tm.pk.tx[i]), fmtRate(tm.pk.rx[i])]});
+    }
+    const g = tm.g, a = g.t0 + i * g.colSec;
+    showTip(colRange(g)(i), ["↓ down", "↑ up"], rows, notesIn(evMarks(g), a, a + g.colSec), x, y);
+  }
+  function trafficLeave() { if (thover < 0) return; thover = -1; hideTip(); renderTraffic(); }
+  for (const o of Object.values(tp)) attach(o, (i, x, y) => { thover = i; drawTraffic(); trafficTip(i, x, y); }, trafficLeave);
+
+  function totalsFor(dir) {
+    const v = []; let sum = 0;
+    tm.tot[dir].forEach((x, i) => { if (tm.has[i]) { v.push(x); sum += x; } });
+    v.sort((a, b) => a - b);
+    const colPeak = v.length ? v[v.length - 1] : NaN, pk = tm.pk ? maxOf(tm.pk[dir]) : NaN;
+    return {vol: sum * tm.g.colSec / 8, avg: v.length ? sum / v.length : NaN,
+      p95: v.length ? v[Math.floor(.95 * (v.length - 1))] : NaN, peak: pk > colPeak ? pk : colPeak};
+  }
+  function renderStats() {
+    const row = (n, d) => { const t = totalsFor(d); return `<tr><td>${n}</td><td class="num">${fmtVol(t.vol)}</td><td class="num">${fmtRate(t.avg)}</td>
+      <td class="num">${fmtRate(t.p95)}</td><td class="num">${fmtRate(t.peak)}</td></tr>`; };
+    const dataFrom = tm.first >= 0 ? tm.g.t0 + tm.first * tm.g.colSec : Infinity;
+    const peakNote = !tm.pk ? "Peak is the busiest column" + (hidden.size ? " (series are hidden)" : "")
+      : tm.pk.from <= dataFrom + tm.g.colSec ? "Peak is the busiest single sample in the period, so it does not shrink in longer ranges"
+      : `Peak is the busiest single sample since ${dayOf(tm.pk.from)} (when the daemon started recording it), the busiest column before that`;
+    const down = tm.down;
+    R("stats").innerHTML = `<table class="mini"><tr><th>Shown period</th><th class="num">Volume</th><th class="num">Average</th><th class="num">95th percentile</th><th class="num">Peak</th></tr>
+      ${row("↓ Download", "tx")}${row("↑ Upload", "rx")}</table>
+      <div class="muted" style="font-size:11px;margin-top:4px">Volume, average and 95th percentile come from ${fmtSpan(tm.g.colSec)} columns of averaged samples; periods without data are left out${down ? ` (${fmtSpan(down * tm.g.colSec)} here)` : ""}. ${peakNote}. Visible series only.</div>`;
+    let h = `<tr><th>Series</th><th class="num">↓ Volume</th><th class="num">↓ Average</th><th class="num">↓ Peak</th><th class="num">↑ Volume</th><th class="num">↑ Average</th><th class="num">↑ Peak</th></tr>`;
+    for (const d of tm.defs) {
+      const st = k => { const v = finite(d[k]); return [sumOf(d[k]) * tm.g.colSec / 8, v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN, Math.max(maxOf(d[k + "Pk"]), maxOf(d[k]))]; };
+      const [a, b] = [st("tx"), st("rx")], i = d.mac ? staInfo(d.mac) : null;
+      const who = i ? `${d.label !== d.mac ? ` <span class="muted">${esc(d.mac)}</span>` : ""}${i.rand ? ' <span class="pill rnd" title="Locally administered (randomised) MAC: the same device may appear under several addresses">random MAC</span>' : ""}` : "";
+      h += `<tr><td>${esc(d.label)}${who}${hidden.has(d.id) ? " (hidden)" : ""}</td><td class="num">${fmtVol(a[0])}</td><td class="num">${fmtRate(a[1])}</td><td class="num">${fmtRate(a[2])}</td>
+        <td class="num">${fmtVol(b[0])}</td><td class="num">${fmtRate(b[1])}</td><td class="num">${fmtRate(b[2])}</td></tr>`;
+    }
+    R("table").innerHTML = tm.defs.length ? `<table class="mini">${h}</table>` : '<div class="muted">no data yet</div>';
+  }
+  function renderLegend() {
+    const lg = R("legend"), sig = tm.defs.map(d => d.id + d.label + (hidden.has(d.id) ? "-" : "+") + d.color).join("|");
+    if (sig !== legendSig) {
+      legendSig = sig;
+      lg.replaceChildren(...tm.defs.map(d => {
+        const b = document.createElement("button"), sw = document.createElement("i"), nm = document.createElement("span"), v = document.createElement("span");
+        b.className = "lg" + (hidden.has(d.id) ? " off" : ""); b.setAttribute("aria-pressed", String(!hidden.has(d.id)));
+        if (d.mac) b.title = [d.mac, ...staInfo(d.mac).ips].join("\n");
+        sw.className = "sw"; sw.style.background = `var(${d.color})`; nm.textContent = d.label; v.className = "lv";
+        b.append(sw, nm, v);
+        b.addEventListener("click", () => { hidden.has(d.id) ? hidden.delete(d.id) : hidden.add(d.id); renderTraffic(); });
+        return b;
+      }));
+      if (!tm.defs.length) lg.innerHTML = '<span class="muted">collecting data…</span>';
+    }
+    lg.querySelectorAll("button.lg").forEach((b, i) => {
+      const d = tm.defs[i];
+      if (d) b.querySelector(".lv").textContent = "↓ " + fmtVol(sumOf(d.tx) * tm.g.colSec / 8) + "  ↑ " + fmtVol(sumOf(d.rx) * tm.g.colSec / 8);
+    });
+  }
+
+  // ---- presence lanes (by station): when each station was associated, from its throughput series
+  // (an associated station writes a value on every sample, 0 when idle; nothing while it is away)
+  const lane = {cv: R("lanecv"), hover: -1, hlane: -1, lanes: []};
+  function renderLanes() {
+    const box = R("lanes");
+    box.hidden = ui.group !== "sta" || !tm.all.length;
+    if (box.hidden || lane.hover >= 0) return;
+    const T = tier(), g = tm.g, slot = T ? TIER[T].secs : pollSec, gap = T ? slot * 1.5 : pollSec * 3.5;
+    lane.g = g; lane.up = tm.up;
+    const long = g.t1 - g.t0 > 129600, when = t => (long ? dayOf(t) + " " : "") + clock(t, false);
+    lane.lanes = tm.all.slice(0, MAX_LANES).map(d => {
+      const pts = points("sta:" + d.mac + ":tx", T).filter(p => p[0] >= g.t0 && p[0] < g.t1);
+      const pres = d.tx.map((v, i) => !Number.isNaN(v) || !Number.isNaN(d.rx[i])), inf = staInfo(d.mac), up = tm.up;
+      // A session ends only where the station was recorded as away: a stretch with nothing recorded
+      // (the monitor not running) does not split it.
+      let sessions = 0, start = -1, away = true, lastP = -1;
+      for (let i = 0; i < g.n; i++) {
+        if (pres[i]) { if (away) { sessions++; start = i; } away = false; lastP = i; }
+        else if (up[i]) away = true;
+      }
+      const firstUp = up.indexOf(true), lastUp = up.lastIndexOf(true), online = pts.length * slot;
+      const recorded = up.filter(Boolean).length * g.colSec, colT = i => g.t0 + i * g.colSec;
+      const ip = inf.ip4 || inf.ips.find(a => !/^fe80:/i.test(a)) || "";
+      const now = lastP >= 0 && lastP === lastUp && inf.live;
+      const facts = [`connected ${fmtSpan(online)}` + (recorded ? ` (${Math.min(100, Math.round(online / recorded * 100))} % of recorded time)` : ""),
+        sessions === 1 ? "1 session" : sessions + " sessions",
+        now ? (start === firstUp ? "connected throughout" : "connected now, since " + when(colT(start)))
+          : lastP >= 0 ? "last seen " + when(Math.min(colT(lastP + 1), pts.length ? pts[pts.length - 1][0] : Infinity)) : ""].filter(Boolean);
+      return {mac: d.mac, label: d.label, color: slotOf.has(d.id) ? "--s" + (slotOf.get(d.id) + 1) : "--other",
+        name: inf.name, ip, rand: inf.rand, pres, sessions, online, facts: facts.join(" · ")};
+    });
+    R("lanemore").textContent = tm.all.length > MAX_LANES ? `+ ${tm.all.length - MAX_LANES} more stations with less traffic, not shown` : "";
+    drawLanes(lane);
+  }
+  function drawLanes(o) {
+    // Each lane: who the station is and what the bar says, in words, on a line above the bar.
+    const cv = o.cv, dpr = devicePixelRatio || 1, LH = 34, TH = 15, MT = 4, MB = 20, n = o.lanes.length, H = MT + MB + n * LH;
+    cv.style.height = H + "px";
+    const W = cv.clientWidth;
+    if (!W) return;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const ML = 58, MR = 6, pw = W - ML - MR, ph = n * LH, cw = pw / o.g.n, line = cssv("--line"), muted = cssv("--muted"), fg = cssv("--fg");
+    o.lay = {ML, MT, pw, ph, cw, LH};
+    c.lineWidth = 1;
+    o.lanes.forEach((l, j) => {
+      const y = MT + j * LH, by = y + TH + 2, bh = LH - TH - 7;
+      if (j === o.hlane) { c.globalAlpha = .08; c.fillStyle = fg; c.fillRect(0, y, W, LH); c.globalAlpha = 1; }
+      c.strokeStyle = line; c.beginPath(); c.moveTo(0, y + LH - .5); c.lineTo(W - MR, y + LH - .5); c.stroke();
+      // the label line: swatch, name, address and MAC; the facts right-aligned
+      c.textBaseline = "middle"; c.textAlign = "left";
+      let x = ML; const ty = y + TH / 2 + 1;
+      c.fillStyle = cssv(l.color); c.fillRect(x, ty - 4, 8, 8); x += 13;
+      const part = (txt, font, color) => { if (!txt) return; c.font = font; c.fillStyle = color; c.fillText(txt, x, ty); x += c.measureText(txt).width + 8; };
+      part(l.name, "600 12px system-ui, sans-serif", fg);
+      part(l.ip, "12px system-ui, sans-serif", l.name ? muted : fg);
+      part(l.mac + (l.rand ? " (random MAC)" : ""), "11px ui-monospace, monospace", muted);
+      c.font = "11px system-ui, sans-serif"; c.fillStyle = muted; c.textAlign = "right";
+      const room = W - MR - x - 4;
+      if (room > 40) c.fillText(fitText(c, l.facts, room), W - MR, ty);
+      // the bar: hatched where nothing was recorded, coloured where the station was associated
+      hatchGaps(c, o.up, ML, by, cw, bh, line, "transparent");
+      c.globalAlpha = .15; c.fillStyle = muted;
+      o.up.forEach((u, i) => { if (u) c.fillRect(ML + i * cw, by, cw, bh); });
+      c.globalAlpha = 1;
+      c.fillStyle = cssv(l.color);
+      for (let i = 0; i < o.g.n;) {
+        if (!l.pres[i]) { i++; continue; }
+        let k = i;
+        while (k < o.g.n && l.pres[k]) k++;
+        c.fillRect(ML + i * cw, by, Math.max(1.5, (k - i) * cw - (cw >= 4 ? 1 : 0)), bh);
+        i = k;
+      }
+    });
+    c.font = "11px system-ui, sans-serif";
+    if (o.hover >= 0) { c.globalAlpha = .12; c.fillStyle = fg; c.fillRect(ML + o.hover * cw, MT, cw, ph); c.globalAlpha = 1; }
+    drawXLabels(c, o.g, ML, pw, MT + ph + 5, W, MR);
+  }
+  attach(lane, (i, x, y) => {
+    const r = lane.cv.getBoundingClientRect(), j = Math.max(0, Math.min(lane.lanes.length - 1, Math.floor((y - r.top - lane.lay.MT) / lane.lay.LH)));
+    lane.hover = i; lane.hlane = j; drawLanes(lane);
+    const l = lane.lanes[j];
+    if (!l) return;
+    const inf = staInfo(l.mac), rows = [{color: l.color, name: l.pres[i] ? "connected" : lane.up[i] ? "not connected" : noData(i, lane.up.indexOf(true)), vals: [colRange(lane.g)(i)]},
+      {name: "MAC", vals: [l.mac + (inf.rand ? " (random)" : "")]}];
+    if (inf.ips.length) rows.push({name: "Address", vals: [inf.ips.filter(a => !/^fe80:/i.test(a)).join(", ") || inf.ips[0]]});
+    if (inf.bands.length) rows.push({name: inf.mlo ? "Bands (MLO)" : "Band", vals: [inf.bands.join(" + ")]});
+    rows.push({name: "Sessions in period", vals: [String(l.sessions)]}, {name: "Connected in period", vals: ["≈ " + fmtSpan(l.online)]});
+    showTip(l.label, [""], rows, [], x, y);
+  }, () => { if (lane.hover < 0) return; lane.hover = lane.hlane = -1; hideTip(); renderLanes(); });
+
+  // ---- link quality (by station): SNR and TX retries of the stations in the chart
+  const lq = {snr: {cv: R("snr"), fmtY: v => Math.round(v) + " dB", hover: -1}, retry: {cv: R("retry"), fmtY: fmtPct, xlabels: true, hover: -1}};
+  let lqm = null, lqHover = -1;
+  function renderLq() {
+    const box = R("lq");
+    box.hidden = ui.group !== "sta" || !tm.defs.length;
+    if (box.hidden || lqHover >= 0) return;
+    const T = tier(), g = tm.g, st = tm.defs.filter(d => d.mac && !hidden.has(d.id));
+    const L = st.map(d => {
+      const s = points(`sta:${d.mac}:snr`, T), r = points(`sta:${d.mac}:retry`, T);
+      return {d, snr: bucket(s, g), snrMin: bucketExt(s, g, true), retry: bucket(r, g), retryMax: bucketExt(r, g)};
+    });
+    lqm = {g, L};
+    const any = L.some(x => x.snr.some(v => !Number.isNaN(v)) || x.retry.some(v => !Number.isNaN(v)));
+    R("lqnone").hidden = any; R("lqcharts").hidden = !any;
+    if (!any) return;
+    const [lo, hi] = lineBounds(L.map(x => x.snr), 10, [0, 60], 0), ev = evMarks(g), colors = L.map(x => x.d.color);
+    Object.assign(lq.snr, {g, has: tm.up, colors, lines: L.map(x => x.snr), min: lo, max: hi, events: ev, empty: "no SNR history yet"});
+    Object.assign(lq.retry, {g, has: tm.up, colors, lines: L.map(x => x.retry), min: 0, max: niceMax(maxOf(L.flatMap(x => x.retry)) || 0, 5), events: ev, empty: "no retry history yet"});
+    for (const o of Object.values(lq)) { o.hover = lqHover; drawPanel(o); }
+    R("lqlegend").innerHTML = L.map(x => `<span><i class="sw" style="background:var(${x.d.color})"></i>${esc(x.d.label)}</span>`).join("");
+  }
+  for (const o of Object.values(lq)) attach(o, (i, x, y) => {
+    if (!lqm) return;
+    lqHover = i; for (const p of Object.values(lq)) { p.hover = i; drawPanel(p); }
+    const rows = lqm.L.filter(l => !Number.isNaN(l.snr[i]) || !Number.isNaN(l.retry[i]))
+      .map(l => ({color: l.d.color, name: l.d.label, vals: [nanStr(l.snr[i], fmtDb), nanStr(l.snrMin[i], fmtDb), nanStr(l.retry[i], fmtPct), nanStr(l.retryMax[i], fmtPct)]}));
+    if (!rows.length) rows.push({name: tm.up[i] ? "no samples" : noData(i, tm.first), vals: ["", "", "", ""]});
+    showTip(colRange(lqm.g)(i), ["SNR", "worst", "retries", "max"], rows, [], x, y);
+  }, () => { if (lqHover < 0) return; lqHover = -1; for (const p of Object.values(lq)) p.hover = -1; hideTip(); renderLq(); });
+
+  function renderTraffic() {
+    const w = tp.down.cv.clientWidth;
+    if (!w) return;
+    tm = model(w - 64);
+    renderLegend(); renderStats(); drawTraffic(); renderLanes(); renderLq();
+    const {first, down} = tm;
+    R("coverage").textContent = first < 0 ? "no data yet" : [first > 1 ? "history starts " + stamp(tm.g.t0 + first * tm.g.colSec, {...tm.g, colSec: 60}) : "",
+      down ? "no data for ≈ " + fmtSpan(down * tm.g.colSec) + " (hatched)" : ""].filter(Boolean).join(" · ");
+  }
+
+  // ---- channel load: one stacked panel per radio link (tx / rx / other busy), joined across channel changes.
+  // A link is an interface + band; its series are `chan:<if>:<freq>`, one per channel it used in the range.
+  function linkGroups() {
+    const T = tier(), t0 = srvNow - range()[1], groups = new Map();
+    for (const k of seriesKeys(T)) {
+      const m = /^chan:(.+):(\d+):busy$/.exec(k);
+      if (!m) continue;
+      const pts = points(k, T);
+      if (!pts.length || pts[pts.length - 1][0] < t0) continue;
+      const f = +m[2], band = bandOfFreq(f), id = m[1] + "|" + band;
+      if (!groups.has(id)) groups.set(id, {id, iface: m[1], band, chans: []});
+      groups.get(id).chans.push({f, key: k.replace(/:busy$/, ""), last: pts[pts.length - 1][0]});
+    }
+    const ord = b => BAND_ORDER.indexOf(b);
+    return [...groups.values()].map(gr => (gr.chans.sort((a, b) => a.last - b.last), gr))
+      .sort((a, b) => ord(a.band) - ord(b.band) || a.iface.localeCompare(b.iface));
+  }
+  function renderUtil() {
+    const uh = R("util");
+    if (!uh) return;
+    // the title depends on the live radio too: rebuild when the first sample arrives or a channel changes
+    const cur = gr => lastSt?.radios.find(x => x.iface === gr.iface && x.band === gr.band);
+    const gs = linkGroups(), sig = gs.map(gr => gr.id + ":" + gr.chans.map(c => c.f).join(",") + "@" + (cur(gr)?.freq ?? "-") + "/" + (cur(gr)?.width ?? "")).join("|");
+    if (sig !== utilSig) {
+      utilSig = sig; util.clear(); uh.replaceChildren();
+      for (const gr of gs) {
+        const card = document.createElement("div"), t = document.createElement("div"), sm = document.createElement("div");
+        const r = cur(gr), last = gr.chans[gr.chans.length - 1];
+        const chans = gr.chans.map(c => chanOfFreq(c.f)).join(" → ");
+        card.className = "card"; sm.className = "usum muted";
+        t.innerHTML = `<span class="band ${bandCls(gr.band)}">${esc(gr.band)}</span> ch ${esc(chans)}${r?.width ? " · " + esc(r.width) + " MHz" : ""}
+          <span class="muted">${esc(gr.iface)}${r?.link != null ? " · link " + esc(r.link) : ""}${!r || r.freq !== last.f ? " · not on this channel now" : ""}</span>`;
+        const cv = utilCanvas({band: gr.band});
+        card.append(t, cv, sm); uh.append(card);
+        util.set(gr.id, utilPanel(cv, gr.chans.map(c => c.key), () => [range()[1], tier()], {summary: sm, band: gr.band, peaks: () => ui.peaks}));
+      }
+      if (!gs.length) uh.innerHTML = '<div class="muted">no survey data</div>';
+    }
+    for (const o of util.values()) o.update();
+  }
+
+  // ---- patterns: average traffic per hour of the week, and the volume per day
+  const patRange = () => range()[1] > 30 * 86400 ? ["1h", range()[1]] : ["10m", 30 * 86400];
+  function renderPatterns() {
+    const box = R("pat");
+    if (!box) return;
+    const [T, span] = patRange(), secs = TIER[T].secs, t0 = srvNow - span, data = tierData[T]?.data || {};
+    R("patspan").textContent = `last ${fmtSpan(span)}, from the ${T} averages`;
+    // total client traffic per slot: the band series summed (the same as the traffic chart's stack)
+    const slots = new Map();
+    for (const [k, pts] of Object.entries(data)) {
+      const m = /^agg:(.+):(tx|rx)$/.exec(k);
+      if (!m || m[1] === "all") continue;
+      for (const p of pts) {
+        if (p[0] < t0) continue;
+        const s = slots.get(p[0]) || {tx: 0, rx: 0};
+        s[m[2]] += p[1]; slots.set(p[0], s);
+      }
+    }
+    if (!slots.size) { box.innerHTML = '<div class="muted">not enough history yet</div>'; return; }
+    const heat = Array.from({length: 7}, () => Array.from({length: 24}, () => [0, 0]));
+    const days = new Map(), dkey = d => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+    for (const [t, s] of slots) {
+      const d = new Date(t * 1000), c = heat[(d.getDay() + 6) % 7][d.getHours()];
+      c[0] += s.tx + s.rx; c[1]++;
+      const k = dkey(d), day = days.get(k) || {t: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000, tx: 0, rx: 0, n: 0};
+      day.tx += s.tx * secs / 8; day.rx += s.rx * secs / 8; day.n++; days.set(k, day);
+    }
+    const cells = heat.flat().filter(c => c[1]).map(c => c[0] / c[1]), top = maxOf(cells) || 1;
+    const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let best = null, quiet = null;
+    let h = `<div class="pat"><div><div class="pt"><b>When is the network busy?</b> <span class="muted">average client traffic (↓ + ↑) per hour of the week</span></div>
+      <table class="heat"><tr><th></th>${Array.from({length: 24}, (_, hr) => `<th>${hr % 3 ? "" : hr}</th>`).join("")}</tr>`;
+    heat.forEach((row, wd) => {
+      h += `<tr><th>${WD[wd]}</th>` + row.map(([sum, n], hr) => {
+        if (!n) return `<td class="nd" title="${WD[wd]} ${hr}:00 – no data"></td>`;
+        const v = sum / n;
+        if (!best || v > best.v) best = {v, wd, hr};
+        if (!quiet || v < quiet.v) quiet = {v, wd, hr};
+        return `<td style="background:color-mix(in srgb, var(--accent) ${Math.round(6 + 94 * Math.sqrt(v / top))}%, transparent)" title="${WD[wd]} ${hr}:00–${hr + 1}:00: ${fmtRate(v)} average over ${n} slots"></td>`;
+      }).join("") + "</tr>";
+    });
+    h += `</table><div class="muted" style="font-size:12px;margin-top:4px">Busiest: ${WD[best.wd]} ${best.hr}:00 (${fmtRate(best.v)}) · quietest: ${WD[quiet.wd]} ${quiet.hr}:00 (${quiet.v > 0 ? fmtRate(quiet.v) : "idle"})</div></div>`;
+    // one bar per day; a dot under days with channel / DFS / restart events, hatched where data is missing
+    const dl = [...days.values()].sort((a, b) => a.t - b.t), dmax = maxOf(dl.map(d => d.tx + d.rx)) || 1, per = 86400 / secs, today = dkey(new Date(srvNow * 1000));
+    const marks = evMarks({t0, t1: srvNow + 1});
+    const vols = dl.filter(d => dkey(new Date(d.t * 1000)) !== today).map(d => d.tx + d.rx);
+    h += `<div><div class="pt"><b>Daily volume</b> <span class="muted">↓ download (dark) and ↑ upload per day${vols.length ? " · average " + fmtVol(vols.reduce((a, b) => a + b, 0) / vols.length) + " a day" : ""}</span></div><div class="days">`;
+    for (const d of dl) {
+      const isToday = dkey(new Date(d.t * 1000)) === today, missing = isToday ? 0 : Math.max(0, per - d.n) * secs;
+      const ev = notesIn(marks, d.t, d.t + 86400), lbl = new Date(d.t * 1000).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"});
+      const tip = `${lbl}${isToday ? " (so far)" : ""}: ↓ ${fmtVol(d.tx)} ↑ ${fmtVol(d.rx)}${missing >= 3600 ? ` · no data for ${fmtSpan(missing)}` : ""}${ev.length ? "\n⚑ " + ev.join("\n⚑ ") : ""}`;
+      h += `<div class="d${missing >= 3600 ? " gap" : ""}${ev.length ? " ev" : ""}" title="${esc(tip)}"><i style="height:${(d.rx / dmax * 100).toFixed(1)}%;background:var(--s3)"></i><i style="height:${(d.tx / dmax * 100).toFixed(1)}%;background:var(--accent)"></i></div>`;
+    }
+    h += `</div><div class="dlab muted"><span>${dayOf(dl[0].t)}</span><span>${dayOf(dl[dl.length - 1].t)}</span></div>
+      <div class="muted" style="font-size:11px">Hatched: part of the day without data. An orange mark under a day: a channel / DFS change or a restart (hover the bar).</div></div></div>`;
+    box.innerHTML = h;
+  }
+
+  const chain = t => { const out = []; for (; t; t = TIER[t].finer) out.push(t); return out; };
+  const need = () => [...new Set([...chain(tier()), ...(opts.patterns ? chain(patRange()[0]) : [])])];
+  const visible = () => host.offsetParent !== null;
+  const view = {
+    async refresh(force) {
+      if (!visible()) return;
+      await Promise.all([...need().map(t => fetchTier(t, force)), fetchMeta(force)]);
+      if (thover < 0) renderTraffic();   // frozen while the pointer is on a traffic chart
+      renderUtil(); renderPatterns();
+    },
+    redraw() { if (!visible()) return; if (thover < 0) renderTraffic(); renderUtil(); },
+  };
+  const seg = (name, items, cur, set) => {
+    const box = R(name);
+    items.forEach(([val, label]) => {
+      const b = document.createElement("button"); b.textContent = label;
+      b.addEventListener("click", () => { set(val); save(); sync(); syncAll(); view.refresh(true); });
+      box.append(b);
+    });
+    const sync = () => box.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(items[i][0] === cur())));
+    sync(); return sync;
+  };
+  const syncR = seg("range", ranges.map((r, i) => [i, r[0]]), () => ui.range, v => { ui.range = v; });
+  const syncG = seg("group", [["band", "By band"], ["sta", "By station"]], () => ui.group, v => { ui.group = v; });
+  const syncP = seg("peaks", [[false, "Averages"], [true, "+ Peaks"]], () => ui.peaks, v => { ui.peaks = v; });
+  R("peaks").title = "Peaks: a tick on each bar at the busiest single sample inside it (recorded from history version 2 on)";
+  const syncAll = () => { syncR(); syncG(); syncP(); };
+  views.push(view);
+  return view;
+}
+
+// the Live tab shows the airtime graphs inside the radio boxes instead of a separate section
+const liveView = ChartView($("liveCharts"), "live", [["10 min", 600, null], ["1 h", 3600, "1m"]], 0, {util: false});
+const histView = ChartView($("histCharts"), "history", [["6 h", 21600, "1m"], ["24 h", 86400, "1m"], ["7 days", 604800, "10m"], ["30 days", 2592000, "10m"], ["1 year", 31536000, "1h"]], 1, {patterns: true});
+
+// --------------------------------------------------------------- board ----
+// Everything outside the Wi-Fi radio, from /api/board. Its series share the history tiers of the Wi-Fi charts.
+let board = null, selPort = null;
+const boardCharts = [];
+const BR = [["10 min", 600, null], ["1 h", 3600, "1m"], ["24 h", 86400, "1m"], ["7 days", 604800, "10m"], ["30 days", 2592000, "10m"], ["1 year", 31536000, "1h"]];
+let brSel = 0;
+try { brSel = Math.min(BR.length - 1, Math.max(0, +(localStorage.getItem("cockpit:range") || 0) | 0)); } catch (e) {}
+
+/**
+ * Line chart card. o: {title, note(), fmt, bounds(arrays)->[min, max], series()->[{key, label, color}], marks(event)->bool}.
+ * One hover frozen per chart; the series list may change between updates.
+ */
+function boardChart(host, o) {
+  const el = document.createElement("section");
+  el.className = "card";
+  el.innerHTML = `<h2></h2><canvas class="chart" tabindex="0" role="img"></canvas><div class="legend static"></div>`;
+  host.append(el);
+  const cv = el.querySelector("canvas"), head = el.querySelector("h2"), lg = el.querySelector(".legend");
+  const p = {cv, hover: -1, xlabels: true, fmtY: o.fmt, colors: [], lines: []};
+  let ser = [];
+  const v = {el, update() {
+    const t = typeof o.title === "function" ? o.title() : o.title;
+    const note = o.note?.();
+    head.innerHTML = `${esc(t)}${note ? ` <span class="muted" style="text-transform:none">${esc(note)}</span>` : ""}`;
+    cv.setAttribute("aria-label", t + " over time");
+    if (p.hover >= 0 || !cv.clientWidth) return;
+    const [, secs, tier] = BR[brSel], g = makeGrid(cv.clientWidth - 64, srvNow, secs, tier);
+    ser = o.series().map(s => ({...s, v: bucket(points(s.key, tier), g)}));
+    const shown = ser.filter(s => s.v.some(x => !Number.isNaN(x)));
+    if (shown.length) ser = shown;
+    p.g = g; p.lines = ser.map(s => s.v); p.colors = ser.map(s => s.color);
+    p.has = Array.from({length: g.n}, (_, i) => ser.some(s => !Number.isNaN(s.v[i])));
+    [p.min, p.max] = o.bounds(p.lines);
+    const seen = new Set();
+    p.events = meta.events.concat(events).filter(e => e.ts >= g.t0 && e.ts < g.t1 && (e.kind === "system" ? e.msg.startsWith("monitoring started") : o.marks?.(e)))
+      .filter(e => { const k = Math.round(e.ts) + e.msg; return !seen.has(k) && seen.add(k); }).map(e => ({t: e.ts, msg: e.msg, kind: e.kind}));
+    lg.innerHTML = ser.map(s => { const l = s.v.findLast(x => !Number.isNaN(x));
+      return `<span><i class="sw" style="background:var(${s.color})"></i>${esc(s.label)} <span class="lv">${l == null ? "–" : esc(o.fmt(l))}</span></span>`; }).join("");
+    drawPanel(p);
+  }};
+  attach(p, (i, x, y) => {
+    p.hover = i; drawPanel(p);
+    const rows = p.has[i] ? ser.map(s => ({color: s.color, name: s.label, vals: [nanStr(s.v[i], o.fmt)]})) : [{name: noData(i, p.has.indexOf(true)), vals: [""]}];
+    const a = p.g.t0 + i * p.g.colSec;
+    showTip(colRange(p.g)(i), [""], rows, notesIn(p.events, a, a + p.g.colSec), x, y);
+  }, () => { if (p.hover < 0) return; p.hover = -1; hideTip(); v.update(); });
+  boardCharts.push(v);
+  return v;
+}
+const zeroUp = floor => a => [0, niceMax(Math.max(0, ...finite(a.flat())), floor)];
+const fmtC = v => Math.round(v) + " °C", fmtW = v => trimZ((+v).toFixed(1)) + " W", fmtN = v => String(Math.round(v));
+
+async function refreshBoardCharts(force) {
+  for (let t = BR[brSel][2]; t; t = TIER[t].finer) await fetchTier(t, force);
+  await fetchMeta(force);
+  boardCharts.forEach(c => c.update());
+}
+function rangeBar(host) {
+  const d = document.createElement("div");
+  d.className = "seg"; d.setAttribute("role", "group"); d.setAttribute("aria-label", "Time range");
+  BR.forEach(([label], i) => { const b = document.createElement("button"); b.textContent = label; b.dataset.range = i; d.append(b); });
+  d.addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    brSel = +b.dataset.range; try { localStorage.setItem("cockpit:range", brSel); } catch (e) {}
+    syncRanges(); refreshBoardCharts(true);
+  });
+  host.append(d);
+}
+const syncRanges = () => document.querySelectorAll("button[data-range]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.range === brSel)));
+
+const wanPort = () => board?.ports?.find(p => p.role === "wan");
+const portSeries = p => p ? [{key: `port:${p.name}:rx`, label: p.role === "wan" ? "Download" : "In (to router)", color: "--s1"}, {key: `port:${p.name}:tx`, label: p.role === "wan" ? "Upload" : "Out (to device)", color: "--s2"}] : [];
+const tempSeries = pick => {
+  const all = [...(board?.zones || []).map(z => ({key: "board:temp:" + z.name, label: z.name === "cpu-thermal" ? "CPU" : z.name, soc: true})),
+    ...(board?.chips || []).filter(c => c.temp != null).map(c => ({key: "board:temp:" + c.id, label: c.label, soc: c.id.startsWith("wifi-")}))];
+  return all.filter(s => s.soc === pick).slice(0, NSLOT).map((s, i) => ({...s, color: "--s" + (i + 1)}));
+};
+const tempBounds = a => lineBounds(a, 10, [20, 80], 0);
+
+rangeBar($("ovRange")); rangeBar($("ptRange")); rangeBar($("syRange"));
+boardChart($("ovCharts"), {title: "WAN", fmt: fmtRate, bounds: zeroUp(1), series: () => portSeries(wanPort()), marks: e => e.kind === "port"});
+boardChart($("ovCharts"), {title: "CPU load", fmt: fmtPct, bounds: () => [0, 100], series: () => [{key: "board:cpu:busy", label: "Busy", color: "--s1"}, {key: "board:cpu:softirq", label: "of which packet processing (softirq)", color: "--s2"}]});
+boardChart($("ovCharts"), {title: "Temperature: SoC and Wi-Fi", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(true)});
+boardChart($("ovCharts"), {title: "Temperature: PHYs, SFP, storage", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(false)});
+boardChart($("ovCharts"), {title: "Input power", fmt: fmtW, bounds: zeroUp(5), series: () => [{key: "board:watts", label: "Power", color: "--s1"}]});
+boardChart($("ovCharts"), {title: "Connections by path", fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]});
+boardChart($("syChart"), {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]});
+const selected = () => board?.ports?.find(p => p.name === selPort) || wanPort() || board?.ports?.find(p => p.max_mbps);
+boardChart($("ptChart"), {title: () => { const p = selected(); return p ? p.title : "Port"; }, note: () => selected()?.name, fmt: fmtRate, bounds: zeroUp(1), series: () => portSeries(selected()), marks: e => e.kind === "port" && e.msg.includes(`(${selected()?.name})`)});
+syncRanges();
+
+const kv = rows => `<div class="kv">${rows.filter(r => r[1] != null && r[1] !== "").map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div>`;
+const meter = (pct, cls = "") => `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`;
+const loadCls = p => p >= 90 ? "m-bad" : p >= 70 ? "m-warn" : "";
+const fmtLink = m => m == null ? "up" : m >= 1000 ? trimZ((m / 1000).toFixed(1)) + " Gb/s" : m + " Mb/s";
+const tile = (label, value, sub, bar = "") => `<div class="card tile"><div class="muted">${esc(label)}</div><div class="big">${value}</div><div class="muted sub">${sub || "&nbsp;"}</div>${bar}</div>`;
+
+function renderTiles(b) {
+  const cpu = b.zones.find(z => z.name.startsWith("cpu")) || b.zones[0], w = wanPort(), f = b.offload.flows, p = b.power, fan = b.fan;
+  const sta = lastSt ? lastSt.stations.length : null, out = [];
+  if (w) out.push(tile("WAN", w.up ? `↓ ${esc(fmtRate(w.mbps_rx))}` : "down", w.up ? `↑ ${esc(fmtRate(w.mbps_tx))} · ${esc(fmtLink(w.speed))}${w.medium ? " " + esc(w.medium) : ""}` : esc(w.name), meter(w.util_pct, loadCls(w.util_pct))));
+  out.push(tile("CPU", fmt(b.cpu.busy_pct, 0, " %"), `${fmt(b.cpu.freq_mhz, 0, " MHz")} · load ${b.cpu.load.map(x => fmt(x, 1)).join(" ")}`, meter(b.cpu.busy_pct, loadCls(b.cpu.busy_pct))));
+  if (cpu) out.push(tile("CPU temperature", fmt(cpu.temp, 0, " °C"), fan ? `fan ${fmt(fan.duty_pct, 0, " %")}${fan.level != null ? ` (level ${fan.level} of ${fan.max_level ?? "?"})` : ""}` : "no fan found", meter(cpu.temp / 1.25, cpu.temp >= 110 ? "m-bad" : cpu.temp >= 85 ? "m-warn" : "")));
+  if (p) out.push(tile("Input power", `${p.calibrated ? "" : "≈ "}${fmt(p.watts, 1, " W")}`, `${fmt(p.volts, 2, " V")} · ${fmt(p.amps, 2, " A")}${p.calibrated ? "" : ` <span title="The device tree does not give the INA226 shunt value, so the driver assumes ${p.shunt_mohm} mΩ. Compare with a power meter and set --shunt-mohm.">(uncalibrated)</span>`}`));
+  if (b.mem) out.push(tile("Memory", fmt(b.mem.used_pct, 0, " %"), `${fmt((b.mem.total_mb - b.mem.available_mb) / 1024, 1)} of ${fmt(b.mem.total_mb / 1024, 1, " GB")}`, meter(b.mem.used_pct, loadCls(b.mem.used_pct))));
+  const pr = b.offload.rates, pt = pr && b.offload.counted !== false ? pr.hw + pr.sw + pr.slow : 0;
+  if (f) out.push(pt > 0 ? tile("Traffic in hardware", fmtPct(pr.hw / pt * 100), `${f.hw} of ${f.total} connections`, meter(pr.hw / pt * 100)) : tile("Offloaded flows", String(f.hw), `of ${f.total} connections in hardware`, meter(f.total ? f.hw / f.total * 100 : 0)));
+  if (sta != null) out.push(tile("Wi-Fi clients", String(sta), esc([...new Set(lastSt.radios.map(r => r.band).filter(Boolean))].join(" / ")) || "no radio"));
+  $("tiles").innerHTML = out.join("");
+}
+
+function renderHealth(b) {
+  $("health").innerHTML = b.health.length ? b.health.map(f => `<div class="find ${f.level}"><b>${f.level === "bad" ? "✖" : f.level === "warn" ? "⚠" : "ℹ"} ${esc(f.title)}</b> <span class="muted">${esc(f.detail)}</span></div>`).join("")
+    : '<div class="find ok"><b>✔ Nothing needs attention</b></div>';
+}
+
+/** The wiring of the board: what hangs off which switch, and how full each switch's uplink is. */
+function renderTopology(b) {
+  const jack = p => `<button class="jack ${p.up ? "up" : ""}" data-port="${esc(p.name)}" aria-pressed="${p.name === selected()?.name}">
+    <b>${esc(p.title)}</b><span class="muted">${esc(p.name)}${p.medium ? " · " + esc(p.medium) : ""}</span>
+    <span class="${p.up ? "sig-good" : "muted"}">${p.up ? esc(fmtLink(p.speed)) : p.admin_up ? "no link" : "disabled"}</span>
+    <span class="rates">${p.up ? `in ${esc(fmtRate(p.mbps_rx))}<br>out ${esc(fmtRate(p.mbps_tx))}` : "&nbsp;<br>&nbsp;"}</span>${meter(p.util_pct, loadCls(p.util_pct))}</button>`;
+  const group = (title, up, list) => list.length ? `<div class="card sw"><div class="top"><b>${esc(title)}</b>${up ? `<span class="muted">uplink ${esc(up.name)}, ${esc(fmtLink(up.speed))}: ${fmt(up.util_pct, 1, " %")} used</span>` : ""}</div>
+    ${up ? meter(up.util_pct, loadCls(up.util_pct)) : ""}<div class="jacks">${list.map(jack).join("")}</div></div>` : "";
+  const by = (role, chip) => b.ports.filter(p => p.role === role && p.chip.startsWith(chip)), upl = s => b.ports.find(p => p.role === "uplink" && p.title.includes(s));
+  const h = group("WAN, directly on the SoC", null, by("wan", "")) + group("MxL86252 switch", upl("MxL"), by("lan", "MxL")) + group("Switch inside the MT7988", upl("MT7988"), by("lan", "MT7988"));
+  $("topo").innerHTML = h || '<div class="card muted">No BPI-R4 Pro ports recognised on this system; see "Other interfaces" below.</div>';
+}
+
+function renderPorts(b) {
+  renderTopology(b);
+  const p = selected();
+  $("ptDetail").innerHTML = p ? `<h2>${esc(p.title)} details</h2>` + kv([["Interface", esc(p.name)], ["Connected to", esc(p.chip)], ["Link", p.up ? esc(fmtLink(p.speed)) + (p.duplex ? ", " + esc(p.duplex) + " duplex" : "") : "down"],
+    ["Fastest possible", esc(fmtLink(p.max_mbps))], ["Packets", p.pps_rx != null ? `${fmt(p.pps_rx, 0)} in / ${fmt(p.pps_tx, 0)} out per second` : null], ["Received", esc(fmtVol(p.rx_bytes / 1e6))], ["Sent", esc(fmtVol(p.tx_bytes / 1e6))],
+    ["Errors", `${p.rx_errors} in / ${p.tx_errors} out`], ["Dropped", `${p.rx_dropped} in / ${p.tx_dropped} out`], ["Link changes", p.link_changes], ["Bridge", esc(p.master)], ["MTU", p.mtu], ["MAC", esc(p.mac)]])
+    + (p.counters.length ? `<p class="muted" style="margin:10px 0 2px">Non-zero trouble counters of the driver, since boot</p>` + kv(p.counters.map(c => [c[0], String(c[1])])) : "") : "";
+  $("cages").innerHTML = b.cages.map(c => {
+    const d = b.chips.find(x => x.id === c.cage), m = c.module;
+    const st = !c.present ? "empty" : c.tx_fault ? "transmitter fault" : c.rx_los ? "no signal" : c.state === "link_up" ? "link up" : c.state || "present";
+    return `<div class="card"><div class="top"><b>${esc(c.title)}</b><span class="${c.present ? (c.tx_fault || c.rx_los ? "sig-bad" : "sig-good") : "muted"}">${esc(st)}</span></div>` +
+      kv([["Module", m ? esc(`${m.vendor} ${m.part}`) + (m.rev ? ` <span class="muted">rev ${esc(m.rev)}</span>` : "") : c.present ? '<span class="muted">identity not readable</span>' : null], ["Type", m ? esc([m.kind, m.connector, m.wavelength_nm && m.wavelength_nm + " nm"].filter(Boolean).join(" · ")) : null],
+        ["Serial / date", m ? esc([m.serial, m.date].filter(Boolean).join(" · ")) : null], ["Received light", d?.rx_dbm != null ? fmt(d.rx_dbm, 1, " dBm") : null], ["Sent light", d?.tx_dbm != null ? fmt(d.tx_dbm, 1, " dBm") : null],
+        ["Laser bias", d?.bias_ma != null ? fmt(d.bias_ma, 1, " mA") : null], ["Temperature", d?.temp != null ? fmt(d.temp, 0, " °C") : null], ["Supply", d?.volt != null ? fmt(d.volt, 2, " V") : null], ["Alarms", d?.alarms.length ? `<span class="sig-bad">${esc(d.alarms.join(", "))}</span>` : null]]) + "</div>";
+  }).join("") || '<div class="card muted">SFP state needs root and debugfs.</div>';
+  const other = b.ports.filter(x => !x.max_mbps);
+  $("others").innerHTML = other.length ? `<tr><th>Interface</th><th>State</th><th class="num">In</th><th class="num">Out</th><th class="num">Received</th><th class="num">Sent</th><th>Bridge</th></tr>` + other.map(x => `<tr><td>${esc(x.name)}</td>
+    <td>${x.up ? "up" : "down"}</td><td class="num">${esc(fmtRate(x.mbps_rx))}</td><td class="num">${esc(fmtRate(x.mbps_tx))}</td><td class="num">${esc(fmtVol(x.rx_bytes / 1e6))}</td><td class="num">${esc(fmtVol(x.tx_bytes / 1e6))}</td><td>${esc(x.master || "–")}</td></tr>`).join("") : '<tr><td class="muted">none</td></tr>';
+}
+
+function renderSystem(b) {
+  const o = b.offload, f = o.flows, c = o.crypto, share = (n, t) => t ? ` <span class="muted">(${Math.round(n / t * 100)} %)</span>` : "";
+  const yes = (v, a, n) => v == null ? null : v ? `<span class="sig-good">${a}</span>` : `<span class="sig-mid">${n}</span>`;
+  $("offl").innerHTML = `<div class="card"><h2>PPE and connection table</h2>${f ? kv([["Table", o.conntrack_count != null ? `${o.conntrack_count} of ${o.conntrack_max ?? "?"}` : null], ["PPE units", o.ppe_units || null], ["Waiting offload jobs", o.pending ? o.pending[0] + o.pending[1] + o.pending[2] : null], ...o.ppe.map(p => [p.name + " bound", `${p.bound} <span class="muted">${esc(Object.entries(p.by_type).map(([k, n]) => k + ": " + n).join(", "))}</span>`])]) : '<div class="muted">Connection table not readable (needs root and nf_conntrack).</div>'}</div>
+    <div class="card"><h2>Wi-Fi offload (WED)</h2>${kv([["Enabled in mt7996e", yes(o.wed_enabled, "yes", "no") || '<span class="muted">driver not loaded</span>'], ["Units", o.wed_units || null], ...o.wed.map(w => [w.name, w.attached ? `attached, ${w.rings.length} rings` : "no Wi-Fi device attached"])])}</div>
+    <div class="card"><h2>Crypto engine (EIP-197)</h2>${kv([["Driver", yes(c.bound, "running", "not bound")], ["Algorithms", c.algs || null], ["Interrupts", c.irq_per_s != null ? fmt(c.irq_per_s, 0, " per second") : null], ["In use", c.bound ? esc(c.in_use.join(", ")) || "nothing right now" : null], ...c.preferred.map(x => [x[0], esc(x[1])])])}</div>`;
+  // bytes of offloaded flows reach conntrack only through a flowtable with `counter`
+  const r = o.rates, missing = o.counted === false, rt = r ? r.hw + r.sw + r.slow : 0;
+  const row = (label, color, n, mbps, counted) => `<tr><td><i class="sw" style="background:var(${color})"></i> ${label}</td><td class="num">${n}</td><td class="num">${f.total ? Math.round(n / f.total * 100) + " %" : "–"}</td>
+    <td class="num">${!r ? "–" : counted ? esc(fmtRate(mbps)) : "not counted"}</td><td class="num">${r && rt > 0 && !missing ? fmtPct(mbps / rt * 100) : "–"}</td></tr>`;
+  $("paths").innerHTML = !f ? '<div class="muted">Connection table not readable (needs root and nf_conntrack).</div>'
+    : `<div class="scroll"><table><tr><th>Path</th><th class="num">Connections</th><th class="num"></th><th class="num">Traffic</th><th class="num"></th></tr>` + row("Hardware (PPE)", "--s3", f.hw, r?.hw, !missing) + row("Software flow table", "--s1", f.sw, r?.sw, !missing) + row("Normal stack", "--s2", f.slow, r?.slow, true) + "</table></div>"
+      + (o.acct === false ? '<p class="warnline">No traffic figures: connection accounting is off. Set <b>net.netfilter.nf_conntrack_acct=1</b>; it applies to new connections.</p>' : missing ? '<p class="warnline">A flowtable has no <b>counter</b>, so the bytes of offloaded connections are not reported.</p>' : "");
+  const flag = (v, a, n) => `<span class="${v ? "sig-good" : "sig-mid"}">${v ? a : n}</span>`, nft = o.nft;
+  $("ftabs").innerHTML = !nft ? `<div class="muted">nftables not readable. ${esc(o.nft_error || "")}</div>` : !nft.flowtables.length ? '<div class="muted">No flowtable in the ruleset, so nothing is offloaded.</div>'
+    : nft.flowtables.map(t => `<b>${esc(t.table)} @${esc(t.name)}</b>` + kv([["Hardware offload", flag(t.offload, "on", "off: software only")], ["Counts offloaded bytes", flag(t.counter, "yes", "no")], ["Filled by a rule", flag(t.used, "yes", "no")], ["Devices", esc(t.devices.join(", ")) || "none"]])).join("<br>");
+  const cs = (nft?.counters || []).slice().sort((x, y) => (y.mbps || 0) - (x.mbps || 0) || y.bytes - x.bytes), CMAX = 25;
+  $("nftc").innerHTML = !cs.length ? `<tr><td class="muted">${nft ? "no counters in the ruleset" : "nftables not readable"}</td></tr>`
+    : `<tr><th>Chain</th><th>Rule or counter</th><th class="num">Now</th><th class="num">Volume</th><th class="num">Packets</th></tr>` + cs.slice(0, CMAX).map(c => `<tr><td>${esc(c.table)}${c.chain ? " / " + esc(c.chain) : ""}</td><td style="white-space:normal">${c.chain ? "" : '<span class="muted">named</span> '}${esc(c.text)}${c.offloads ? ' <span class="pill">offloads</span>' : ""}</td>
+      <td class="num">${c.mbps != null ? esc(fmtRate(c.mbps)) : "–"}</td><td class="num">${esc(fmtVol(c.bytes / 1e6))}</td><td class="num">${c.packets}</td></tr>`).join("") + (cs.length > CMAX ? `<tr><td colspan="5" class="muted">and ${cs.length - CMAX} quieter ones</td></tr>` : "");
+  $("flows").innerHTML = !f ? '<tr><td class="muted">no data</td></tr>' : !f.accounting ? '<tr><td class="muted">Volumes per connection need accounting: sysctl net.netfilter.nf_conntrack_acct=1</td></tr>'
+    : `<tr><th>From</th><th>To</th><th>Protocol</th><th>Path</th><th class="num">Volume</th></tr>` + f.top.map(x => `<tr><td>${esc(x.src)}</td><td>${esc(x.dst)}</td><td>${esc(x.proto)}</td><td>${esc(x.path)}</td><td class="num">${esc(fmtVol(x.bytes / 1e6))}</td></tr>`).join("");
+  $("slots").innerHTML = b.slots.map(s => `<div class="card"><div class="top"><b>${esc(s.title)}</b><span class="muted">${esc(s.controller)}</span></div>${s.devices.length ? kv([...s.devices.map(d => [d.class, `${esc(d.id)} <span class="muted">${esc(d.driver || "no driver")}</span>`]),
+    ["Link", `<span class="${s.degraded ? "sig-mid" : ""}">${fmt(s.speed_gt, 1)} GT/s x${s.width ?? "?"}</span>${s.degraded ? ` <span class="muted">(could be ${fmt(s.best_speed_gt, 1)} x${s.best_width})</span>` : ""}`], ["Corrected errors", s.aer_correctable || null], ["Uncorrected errors", s.aer_fatal || null]]) : `<div class="muted">${s.enabled ? "empty" : "empty or controller off"}</div>`}</div>`).join("");
+  $("cores").innerHTML = `<tr><th>Core</th><th class="num">Busy</th><th class="num">Softirq</th><th class="num">Dropped packets</th><th class="num">Polls cut short</th></tr>` + b.cpu.cores.map((x, i) => `<tr><td>CPU ${i}</td><td class="num">${fmt(x.busy_pct, 0, " %")}</td><td class="num">${fmt(x.softirq_pct, 0, " %")}</td><td class="num">${x.drops}</td><td class="num">${x.squeezed}</td></tr>`).join("");
+  const m = b.identity.mux, d = b.cpu, conn = {phy: "RJ45", sfp: "SFP+"};
+  $("sys").innerHTML = `<div class="card"><h2>Board</h2>${kv([["Model", esc(b.identity.model)], ["Kernel", esc(b.identity.kernel)], ["Uptime", esc(fmtSpan(d.uptime_s || 0))], ["Governor", d.governor ? `${esc(d.governor)} <span class="muted">(max ${d.freq_max_mhz} MHz)</span>` : null], ...d.devfreq.map(x => [x[0].toUpperCase() + " clock", x[1] + " MHz"]),
+      ["WAN connector", conn[m.wan] || "not set by an overlay"], ["LAN 6 connector", conn[m.lan] || "not set by an overlay"], ["M.2 slots", esc([m.m2_a, m.m2_b].filter(Boolean).join(", ")) || "not set by an overlay"], ["Battery clock", b.clock.rtc ? `${fmt(b.clock.rtc_offset_s, 0, " s")} off` : "not found"], ["Watchdog", b.clock.watchdog ? `${esc(b.clock.watchdog)}${b.clock.watchdog_timeout_s ? ", " + b.clock.watchdog_timeout_s + " s" : ""}` : null]])}</div>
+    <div class="card"><h2>Sensors</h2>${kv([...b.zones.map(z => [z.name, fmt(z.temp, 1, " °C")]), ...b.chips.filter(x => x.temp != null).map(x => [x.label, fmt(x.temp, 1, " °C")]), ...b.regulators.map(r => [r[0], fmt(r[1], 3, " V")])]) || ""}</div>
+    <div class="card"><h2>USB</h2>${b.usb.length ? kv(b.usb.map(u => [u.port, `${esc(u.name)} <span class="muted">${u.mbps ? esc(fmtLink(u.mbps)) : ""}</span>`])) : '<div class="muted">nothing connected</div>'}</div>`;
+  $("stor").innerHTML = b.disks.map(x => `<div class="card"><div class="top"><b>${esc(x.name)}</b><span class="muted">${esc(x.model)}</span></div>${kv([["Size", fmt(x.size_gb, 1, " GB")], ["Read / write", x.mb_s_read != null ? `${fmt(x.mb_s_read, 1)} / ${fmt(x.mb_s_write, 1)} MB/s` : null], ["Rated life used", x.life_used_pct != null ? `up to ${x.life_used_pct} %` : null]])}</div>`).join("")
+    + b.ubi.map(u => `<div class="card"><div class="top"><b>${esc(u.name)}</b><span class="muted">SPI NAND</span></div>${kv([["Free blocks", `${u.free_blocks} of ${u.total_blocks}`], ["Bad blocks", `${u.bad_blocks} <span class="muted">(${u.reserved_for_bad} spare)</span>`], ["Highest erase count", u.max_erase_count]])}</div>`).join("")
+    + (b.mounts.length ? `<div class="card"><b>File systems</b>${b.mounts.map(x => `<div class="busy"><span>${esc(x.at)} <span class="muted">${esc(x.fs)}${x.read_only ? ", read-only" : ""}</span></span><span>${fmt(x.used_pct, 0, " %")} of ${esc(fmtVol(x.size_mb))}</span></div>${meter(x.used_pct, loadCls(x.used_pct))}`).join("")}</div>` : "");
+}
+
+async function tickBoard() {
+  const b = await (await fetch("/api/board", {cache: "no-store"})).json();
+  if (!b.ts) return;
+  board = b;
+  $("model").textContent = b.identity.model;
+  const tab = currentTab;
+  if (tab === "overview") { renderHealth(b); renderTiles(b); }
+  if (tab === "ports") renderPorts(b);
+  if (tab === "system") renderSystem(b);
+  if (tab !== "live" && tab !== "history") await refreshBoardCharts(false);
+}
+$("topo").addEventListener("click", ev => {
+  const j = ev.target.closest("button[data-port]"); if (!j || !board) return;
+  selPort = j.dataset.port; renderPorts(board); boardCharts.forEach(c => c.update());
+  $("topo").querySelector(`button[data-port="${CSS.escape(selPort)}"]`)?.focus();
+});
+
+// ---- tabs
+const TABS = ["overview", "ports", "live", "history", "system"];
+let currentTab = "overview";
+function showTab(name) {
+  if (!TABS.includes(name)) name = "overview";
+  currentTab = name;
+  for (const n of TABS) $("tab-" + n).hidden = n !== name;
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  try { sessionStorage.setItem("cockpit:tab", name); } catch (e) {}
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "live") { liveView.refresh(false); updateStaViews(); if (lastSt) renderRadios(lastSt); }
+  else if (name === "history") histView.refresh(false);
+  else tickBoard().catch(() => {});
+}
+document.querySelector("nav.tabs").addEventListener("click", ev => { const b = ev.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });
+addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+// ------------------------------------------------------------ control ----
+let ctlInfo = {enabled: false, dry_run: false};
+const toast = (msg, bad) => {
+  const t = $("toast"); t.textContent = msg; t.className = bad ? "bad" : ""; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 9000);
+};
+function token() {
+  let t = ""; try { t = sessionStorage.getItem("cockpit:tok") || ""; } catch (e) {}
+  if (!t) { t = prompt("Control token (as in --control-token-file):") || ""; try { sessionStorage.setItem("cockpit:tok", t); } catch (e) {} }
+  return t;
+}
+async function control(action, confirmText) {
+  if (!confirm((confirmText || "Run this action?") + "\n\n" + JSON.stringify(action) + (ctlInfo.dry_run ? "\n\n(dry-run: nothing will be changed)" : ""))) return;
+  const r = await fetch("/api/control", {method: "POST", headers: {"X-Token": token(), "Content-Type": "application/json"}, body: JSON.stringify(action)});
+  const j = await r.json().catch(() => ({ok: false, error: "bad response"}));
+  if (r.status === 401) { try { sessionStorage.removeItem("cockpit:tok"); } catch (e) {} }
+  toast(j.ok ? (j.output || "ok") : "failed: " + j.error, !j.ok);
+}
+const btn = (label, action, confirmText, cls) => ctlInfo.enabled
+  ? `<button class="${cls || ""}" data-act="${esc(JSON.stringify(action))}" data-confirm="${esc(confirmText || "")}">${esc(label)}${ctlInfo.dry_run ? " (dry-run)" : ""}</button>` : "";
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-act]");
+  if (b) control(JSON.parse(b.dataset.act), b.dataset.confirm);
+});
+
+// ------------------------------------------------------------- planner ----
+function neighborTable(nb) {
+  if (!nb.length) return "";
+  const rows = nb.map(n => `<tr><td><span class="band ${bandCls(n.freq < 3000 ? "2.4G" : n.freq < 5925 ? "5G" : "6G")}">${n.freq < 3000 ? "2.4G" : n.freq < 5925 ? "5G" : "6G"}</span> ${n.freq}</td>
+    <td class="num">${fmt(n.signal, 0)} dBm</td><td>${n.width ? n.width + " MHz" + (n.center1 ? " (centre " + n.center1 + ")" : "") : "<span class='muted'>unknown</span>"}</td>
+    <td style="white-space:normal">${esc(n.ssid) || "<span class='muted'>hidden</span>"}${n.own ? " <span class='muted'>(this AP)</span>" : ""}</td>
+    <td class="muted">${esc(n.bssid)}</td><td class="num">${n.age_s != null ? fmt(n.age_s, 0, " s") : "–"}</td></tr>`).join("");
+  return `<details ${detailsAttr("neighbours")}><summary class="muted">neighbours (${nb.length})</summary><table><tr><th>MHz</th><th class="num">signal</th><th>width</th><th>SSID</th><th>BSSID</th><th class="num">age</th></tr>${rows}</table></details>`;
+}
+
+function renderPlan(st) {
+  const p = st.plan;
+  if (!p) { $("plan").innerHTML = '<div class="muted">no plan yet</div>'; return; }
+  const ifaces = [...new Set(st.radios.map(r => r.iface))];
+  let h = `<div class="row muted">${p.scan_age_s != null ? "scan cache age " + fmt(p.scan_age_s, 0, " s") : "no scan data"}
+    ${ifaces.map(i => btn("Trigger scan on " + i, {action: "scan", iface: i}, "Triggering a scan makes the AP leave its channel briefly and may disturb clients. On an MLD AP the kernel refuses a direct scan, so it runs from a temporary interface (mt7996scan0, removed afterwards) and takes 10-30 s.", "warn")).join(" ")}</div>
+    ${p.notes.map(n => `<p class="muted">• ${esc(n)}</p>`).join("")}${neighborTable(p.neighbors || [])}<div class="grid" style="margin-top:8px">`;
+  for (const l of p.links) {
+    const pun = l.puncture ? l.puncture.bitmap : 0;
+    const strip = l.bins.map((b, i) => `<i class="${b.busy ? "busy" : ""} ${b.primary ? "prim" : ""} ${pun & (1 << i) ? "punct" : ""}"
+      style="height:${Math.max(8, Math.min(100, 12 + b.load * 40))}%"
+      title="${b.freq} MHz · ${b.neighbors} neighbor(s)${b.strongest != null ? " · strongest " + fmt(b.strongest, 0) + " dBm" : ""}${b.primary ? " · primary" : ""}${pun & (1 << i) ? " · punctured" : ""}"></i>`).join("");
+    h += `<div class="card"><div><span class="band ${bandCls(l.band)}">${esc(l.band)}</span> ch ${esc(l.channel)} · ${l.width} MHz
+      <span class="muted">${esc(l.iface)}${l.link != null ? " · link " + l.link : ""}</span></div>
+      <div class="bins">${strip}</div>
+      <div class="muted">20 MHz subchannels (red = neighbor heard ≥ −82 dBm, outlined = primary, hatched = recommended puncture)</div>
+      <div class="kv"><span>Usable now</span><span>${l.clear_mhz} MHz of ${l.width}</span><span>Interference</span><span>${fmt(l.current_score, 2)}</span></div>`;
+    if (l.puncture) {
+      const a = {action: "chan_switch", iface: l.iface, link: l.link, freq: l.freq, center1: l.center1, bandwidth: l.width, punct: l.puncture.bitmap};
+      h += `<p><b>Puncture ${esc(l.puncture.bitmap_hex)}</b> (${l.puncture.punctured_freqs.join(", ")} MHz): ${l.puncture.clear_before_mhz} → ${l.puncture.clear_after_mhz} MHz usable (+${l.puncture.gain_mhz})
+        ${btn("Apply puncturing", a, "Switches this link with hostapd chan_switch; clients may briefly disconnect.", "warn")}</p>`;
+    } else if (l.puncture_note) h += `<p class="muted">Puncturing: ${esc(l.puncture_note)}</p>`;
+    if (l.recommend) {
+      const c = l.recommend;
+      const a = {action: "chan_switch", iface: l.iface, link: l.link, freq: c.freq, center1: c.center1, bandwidth: c.width};
+      h += `<p><b>Move to ch ${esc(c.channel)} (${c.freq} MHz)</b>: interference ${fmt(c.score, 2)} vs ${fmt(l.current_score, 2)} now — ${esc(c.reason)}
+        ${btn("Apply channel", a, "Switches channel with hostapd chan_switch; clients may briefly disconnect.", "warn")}</p>`;
+    } else h += `<p class="muted">Current channel is among the best for this width.</p>`;
+    if (l.candidates.length) h += `<details ${detailsAttr("candidates:" + l.iface + ":" + l.link)}><summary class="muted">candidates</summary><table><tr><th>ch</th><th class="num">score</th><th>notes</th></tr>` +
+      l.candidates.map(c => `<tr><td>${esc(c.channel ?? c.freq)}${c.current ? " (now)" : ""}</td><td class="num">${fmt(c.score, 2)}</td><td>${esc(c.reason)}</td></tr>`).join("") + `</table></details>`;
+    h += "</div>";
+  }
+  $("plan").innerHTML = h + "</div>";
+}
+
+// ------------------------------------------------------------- airtime ----
+function renderAirtime(st) {
+  if (!st.airtime.length) { $("air").innerHTML = '<tr><td class="muted">collecting airtime data (needs two samples and iw "tx/rx duration")</td></tr>'; return; }
+  let h = `<tr><th>Station</th><th class="num">Airtime %</th><th class="num">Mb/s</th><th class="num">Mb/s per %</th><th class="num">Weight</th><th>Status</th><th></th></tr>`;
+  for (const a of st.airtime) {
+    const act = a.hog && a.weight !== a.suggested ? btn("Throttle to " + a.suggested, {action: "set_airtime", iface: a.iface, mac: a.mac, weight: a.suggested}, "Lower this client's airtime weight.", "warn")
+      : (a.weight != null && a.weight !== 256 ? btn("Restore 256", {action: "set_airtime", iface: a.iface, mac: a.mac, weight: 256}, "Restore the default airtime weight.") : "");
+    h += `<tr><td>${esc(a.mac)}</td><td class="num">${fmt(a.share_pct, 1)}</td><td class="num">${fmt(a.mbps, 1)}</td><td class="num">${fmt(a.efficiency, 2)}</td>
+      <td class="num">${a.weight ?? "–"}</td><td class="${a.hog ? "sig-bad" : ""}">${a.hog ? "hogging: " : ""}${esc(a.reason)}${a.throttled ? " (throttled)" : ""}</td><td>${act}</td></tr>`;
+  }
+  $("air").innerHTML = h;
+}
+
+// ------------------------------------------------------------ steering ----
+function renderSteer(st) {
+  if (!st.steering.length) { $("steer").innerHTML = '<tr><td class="muted">no steering candidates (single-link clients on a congested link with a quiet higher band)</td></tr>'; return; }
+  let h = `<tr><th>Station</th><th>Move</th><th>Why</th><th>Confidence</th><th></th></tr>`;
+  for (const a of st.steering) {
+    const act = btn("Send BTM request", {action: "btm", iface: a.iface, mac: a.mac, neighbor: a.neighbor}, "Ask this client to roam; it may ignore or accept.", "warn");
+    h += `<tr><td>${esc(a.mac)}</td><td><span class="band ${bandCls(a.from_band)}">${esc(a.from_band)}</span> → <span class="band ${bandCls(a.to_band)}">${esc(a.to_band)}</span></td>
+      <td style="white-space:normal">${esc(a.reason)}</td><td>${esc(a.confidence)}</td>
+      <td>${a.cooldown_left_s > 0 ? "cooldown " + a.cooldown_left_s + " s" : act}</td></tr>`;
+  }
+  $("steer").innerHTML = h;
+}
+
+// -------------------------------------------------------------- events ----
+let events = [], lastEv = 0;
+async function pollEvents() {
+  const j = await (await fetch("/api/events?since=" + lastEv, {cache: "no-store"})).json();
+  if (j.length) { lastEv = j[j.length - 1].id; events = events.concat(j).slice(-300); }
+  const list = l => l.slice().reverse().map(e => `<div><span class="t">${new Date(e.ts * 1000).toLocaleTimeString()}</span>
+    <span class="k">${esc(e.kind)}</span><span class="${esc(e.level)}">${esc(e.msg)}</span></div>`).join("") || '<span class="muted">no events yet</span>';
+  $("events").innerHTML = list(events);
+  $("wifiEvents").innerHTML = list(events.filter(e => e.kind !== "port" && e.kind !== "health"));
+}
+
+function renderCtl(st) {
+  ctlInfo = st.control || {enabled: false};
+  const c = $("ctl"); c.hidden = !ctlInfo.enabled;
+  c.textContent = "control enabled" + (ctlInfo.dry_run ? " · dry-run" : "") + (ctlInfo.airtime_auto ? " · airtime auto" : "") + (ctlInfo.steer_auto ? " · steering auto" : "");
+}
+
+async function tick() {
+  let next = 2000;
+  try {
+    const st = await (await fetch("/api/state", {cache: "no-store"})).json();
+    next = Math.max(500, (st.interval || 2) * 1000);
+    hist = await (await fetch("/api/history", {cache: "no-store"})).json();
+    lastSt = st; srvNow = st.ts || srvNow; pollSec = st.interval || 2;
+    $("host").textContent = st.host;
+    $("demo").hidden = !st.demo;
+    $("upd").textContent = st.ts ? "updated " + new Date(st.ts * 1000).toLocaleTimeString() : "";
+    $("errors").innerHTML = st.errors.map(e => `<p class="err">⚠ ${esc(e)}</p>`).join("");
+    renderCtl(st); renderRadios(st); renderStas(st); renderPlan(st); renderAirtime(st); renderSteer(st); renderHw(st);
+    await pollEvents().catch(() => {});
+    await tickBoard();
+    for (const v of views) await v.refresh(false);
+  } catch (e) {
+    $("errors").innerHTML = `<p class="err">⚠ cannot reach daemon: ${esc(e.message)}</p>`;
+  }
+  setTimeout(tick, next);
+}
+
+$("stas").addEventListener("click", ev => {
+  const tr = ev.target.closest("tr.sta");
+  if (!tr) return;
+  const mac = tr.dataset.mac;
+  open.has(mac) ? open.delete(mac) : open.add(mac);
+  // re-render immediately from the last fetch
+  fetch("/api/state").then(r => r.json()).then(renderStas);
+});
+addEventListener("resize", () => { updateStaViews(); views.forEach(v => v.redraw()); boardCharts.forEach(c => c.update()); });
+let startTab = "overview";
+try { startTab = sessionStorage.getItem("cockpit:tab") || "overview"; } catch (e) {}
+showTab(location.hash.slice(1) || startTab);
+tick();
+</script>
+</body>
+</html>

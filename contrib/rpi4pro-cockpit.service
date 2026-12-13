@@ -1,0 +1,19 @@
+# /etc/systemd/system/rpi4pro-cockpit.service
+[Unit]
+Description=BPI-R4 Pro cockpit
+# Start last: after everything else that belongs to a normal boot (network, nftables, hostapd, ...).
+# systemd does not add its usual "target waits for its services" ordering when the service itself is
+# ordered after the target, so this is not a loop. Nothing waits for the cockpit.
+After=multi-user.target
+
+[Service]
+# idle: also hold back until the jobs still queued at that point were started (5 s at most)
+Type=idle
+# hourly saves: the history file can reach several MB and is rewritten as a whole; a normal stop saves too
+ExecStart=/usr/local/bin/rpi4pro-cockpit --history-file /var/lib/rpi4pro-cockpit/history.json --history-save 3600
+StateDirectory=rpi4pro-cockpit
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

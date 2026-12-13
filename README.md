@@ -1,1 +1,204 @@
 # rpi4pro-cockpit
+
+A live dashboard for the **Banana Pi BPI-R4 Pro 8X** (MediaTek MT7988A): one static binary, one web page, no external
+assets. It **replaces [mt7996app](https://github.com/rmandrad/mt7996app)**: all of its Wi-Fi 7 features are here, plus the rest of
+the board.
+
+| Tab | Shows |
+|---|---|
+| **Overview** | what needs attention, WAN / CPU / temperature / power / memory / offload at a glance, charts from 10 min to 1 year, event log |
+| **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
+| **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
+| **Wi-Fi history** | traffic by band or station, connection times, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
+| **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, WED, EIP-197, largest connections, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
+
+The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
+
+> **Status: 0.1, the board part has not yet run on an R4 Pro.** Its readers follow the device tree and driver sources of the
+> BPI-Router-Linux 7.3 tree and are tested on fixture files. Run `--check` first on the board (below). What is verified of the
+> Wi-Fi part is listed in [docs/wifi.md](docs/wifi.md).
+
+## Screenshots
+
+All taken in `--demo` mode; every device, address and number in them is made up.
+
+### Overview
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Overview, light theme" width="49%">
+  <img src="docs/screenshots/overview-dark.png" alt="Overview, dark theme" width="49%">
+</p>
+
+### Ports
+
+![Ports grouped by switch, the traffic of the selected port, its details and the SFP cages](docs/screenshots/ports.png)
+
+### Wi-Fi
+
+Radios with their airtime, client traffic and stations:
+
+![Wi-Fi tab: radios, traffic by band, stations](docs/screenshots/wifi.png)
+
+A station opens into its MLO links and its last 10 minutes:
+
+![An MLO station expanded into its links, with download, upload, signal and SNR charts](docs/screenshots/wifi-station.png)
+
+Channel and puncturing planner:
+
+![Channel planner with puncturing recommendations](docs/screenshots/wifi-planner.png)
+
+Airtime fairness, band steering, Wi-Fi events and the mt76 hardware counters:
+
+![Airtime fairness, band steering, events, hardware counters](docs/screenshots/wifi-airtime-hardware.png)
+
+### Wi-Fi history
+
+By station, with connection times and link quality:
+
+![7 days of traffic by station](docs/screenshots/wifi-history.png)
+
+By band; hovering shows every series at that time:
+
+![7 days of traffic by band with a tooltip](docs/screenshots/wifi-history-band.png)
+
+Channel load per link, the busy hours of the week and the volume per day:
+
+![Channel load, weekly heat map, daily volume](docs/screenshots/wifi-history-patterns.png)
+
+### System
+
+Offload: traffic by path, flowtables, nftables counters, WED and crypto engine, largest connections:
+
+![System tab, offload half](docs/screenshots/system-offload.png)
+
+Slots, storage, cores, board, sensors and USB:
+
+![System tab, hardware half](docs/screenshots/system-hardware.png)
+
+### On a phone
+
+<p align="center"><img src="docs/screenshots/overview-phone.png" alt="Overview on a phone" width="320"></p>
+
+To retake them after a change to the page, see the head of [docs/demo-history.py](docs/demo-history.py) and
+[docs/screenshots.mjs](docs/screenshots.mjs).
+
+## Try it
+
+```sh
+cargo run --release -- --demo      # synthetic data; http://127.0.0.1:8996/
+```
+
+## Build and install
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc \
+  cargo build --release --target aarch64-unknown-linux-musl
+scp target/aarch64-unknown-linux-musl/release/rpi4pro-cockpit root@<router>:/usr/local/bin/
+ssh root@<router> rpi4pro-cockpit --check
+```
+
+`--check` only reads. It lists each source as `OK`, `WARN` (missing) or `FAIL` (a port of the 8X was not recognised),
+then runs the [Wi-Fi checks](docs/wifi.md#first-run-on-hardware---check). `--once [--json]` prints one sample.
+
+The router needs `iw`; `nft`, `hostapd_cli` and `ip` are used when present.
+
+As a service, with [contrib/rpi4pro-cockpit.service](contrib/rpi4pro-cockpit.service):
+
+```sh
+scp contrib/rpi4pro-cockpit.service root@<router>:/etc/systemd/system/
+ssh root@<router> 'systemctl daemon-reload && systemctl enable --now rpi4pro-cockpit'
+```
+
+It starts last in the boot, after `multi-user.target` (network, nftables, hostapd and the rest), and nothing waits for it.
+
+On OpenWrt use the procd script in [docs/wifi.md](docs/wifi.md#saving-the-history-across-restarts) (`START=99`, also last).
+
+To update, copy the new binary next to the old one and rename it, since a running binary cannot be overwritten:
+`mv rpi4pro-cockpit.new rpi4pro-cockpit && systemctl restart rpi4pro-cockpit`.
+
+Run it as root: debugfs (SFP state, Wi-Fi counters), the connection table and the kernel log need it. Without
+`--history-file` the history is lost at a restart.
+
+**Security:** the page has no login and shows client addresses, connections and traffic. It listens on
+`127.0.0.1:8996` by default; use `ssh -L 8996:127.0.0.1:8996 root@<router>`, or `--listen ADDR:PORT` only on a trusted
+network. The board part is strictly read-only. Wi-Fi control stays off unless started with `--allow-control` and a token.
+
+## Moving from mt7996app
+
+Same port (8996), same options, same Wi-Fi API and history format, so the year of history moves over.
+Install the binary and the unit file as above, but start the service only after copying the history (a running one would
+overwrite the copy at its next save):
+
+```sh
+systemctl disable --now mt7996app                      # saves its history on the way out
+systemctl stop rpi4pro-cockpit                         # if it was already started
+install -d /var/lib/rpi4pro-cockpit
+cp /var/lib/mt7996app/history.json /var/lib/rpi4pro-cockpit/   # or wherever --history-file pointed
+systemctl enable --now rpi4pro-cockpit
+```
+
+- If the old unit had `--allow-control`, `--listen` or other options, add them to the new `ExecStart`.
+- The `MT7996APP_*` environment variables still work; `COCKPIT_*` wins when both are set.
+- `--once --json` prints the same document with one more key, `board`. `GET /api/board` is new.
+- The history now also holds the board, so the file grows to several MB.
+
+## Options
+
+All options of mt7996app plus:
+
+| Option | Meaning |
+|---|---|
+| `--shunt-mohm R` | Value of the INA226 current shunt. The device tree does not give it, so the kernel driver assumes 10 mΩ and the page marks power as uncalibrated. Compare with a power meter once: `R = 10 x shown watts / real watts`. |
+| `--offload-debugfs` | Also read `ppe*/bind` and `wed*/txinfo`. **This changes accounting**: the PPE counters clear when read and the driver takes its flow statistics from the same counters, so conntrack loses the bytes read here. Flow counts do not need it; they come from conntrack's `[HW_OFFLOAD]` flag. |
+
+Environment variables are `COCKPIT_LISTEN`, `COCKPIT_BIND`, `COCKPIT_PORT` and `COCKPIT_TOKEN`. The rest is in `--help`.
+
+## Where the numbers come from
+
+CPU, traffic, temperature zone, fan and power are read every `--interval` (2 s); sources behind I2C or MDIO, the
+connection table, PCIe and storage every 10 s, all on a thread of their own so that they cannot delay the Wi-Fi collector.
+
+| Shown | Source |
+|---|---|
+| Port names | device tree node of each netdev (`switch@16/ports/port@1` = LAN 1), so renamed interfaces still match |
+| RJ45 / SFP+, M.2 key-M / key-B | GPIO hogs that the applied overlays leave in `/proc/device-tree` |
+| PCIe slot | controller address. Not the PCI domain: `pcie2` is domain 3 and `pcie3` domain 2 |
+| SFP state, module, light levels | `debugfs/sfp1`, `sfp2`, ethtool ioctls, hwmon |
+| 10G PHY, Wi-Fi, NVMe temperatures | hwmon |
+| Input power | INA226 through IIO (`CONFIG_INA2XX_ADC`) |
+| Connections and traffic by path | `/proc/net/nf_conntrack` (`[HW_OFFLOAD]`, `[OFFLOAD]`); traffic is the growth of its byte counts |
+| Flowtables, rule and named counters | `nft -t list ruleset` as text: nft's JSON leaves out the `offload` and `counter` flags |
+| Driver error counters | `ETHTOOL_GSTATS` |
+
+`debugfs/mtketh` is never touched: even reading a queue there writes a register the driver uses.
+
+### PPE, conntrack and nftables counters
+
+Three counters that are easy to mix up:
+
+- **PPE**: what the hardware forwarded. The driver hands it to the flowtable code.
+- **conntrack**: gets those bytes only if the flowtable has `counter`, and counts at all only with
+  `net.netfilter.nf_conntrack_acct=1`. *Traffic by path* is built on this, so it needs both:
+
+  ```
+  flowtable ft { hook ingress priority 0; devices = { eth1, lan1 }; flags offload; counter; }
+  ```
+- **nftables rules**: offloaded packets skip the chains, so a `forward` rule counts only what the CPU still handles.
+  These are shown next to the PPE, never added to it. If the rule with `flow add` keeps a high rate, connections are not being offloaded.
+
+## Known limits
+
+- Traffic by path is approximate: the kernel fetches PPE statistics every few seconds, and what a connection moved after
+  the last reading (10 s) is lost when it closes. "Normal stack" includes the router's own traffic.
+- "Hardware" is the kernel's `[HW_OFFLOAD]` flag, the same as in `conntrack -L` (which lists IPv4 only unless given `-f ipv6`).
+  The kernel sets it once the PPE accepted at least one direction, so a half-offloaded connection counts as hardware.
+- The fan has no speed signal in the device tree. The page shows duty and level; a stalled fan looks the same as a running one.
+- "Both ends can do" for PCIe compares the two link partners only; a slow riser or cable is what makes it drop.
+- The current per-flow path is conntrack's view. Bridged traffic inside one switch never reaches the CPU or conntrack.
+- On the Pro 4E most of it works, but its port layout differs.
+
+## Code
+
+`src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
+`GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
