@@ -162,7 +162,7 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
   <span id="upd" class="muted"></span>
   <span id="ctl" class="ctl" hidden></span>
   <nav class="tabs" role="tablist" style="margin-left:auto">
-    <button role="tab" data-tab="overview">Overview</button><button role="tab" data-tab="ports">Ports</button><button role="tab" data-tab="live">Wi-Fi</button><button role="tab" data-tab="history">Wi-Fi history</button><button role="tab" data-tab="system">System</button>
+    <button role="tab" data-tab="overview">Overview</button><button role="tab" data-tab="ports">Ports</button><button role="tab" data-tab="live">Wi-Fi</button><button role="tab" data-tab="system">System</button>
   </nav>
 </header>
 <main>
@@ -213,6 +213,8 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
     </div>
   </div>
   <div id="tab-live" class="pane" hidden>
+    <div data-mode="live"></div>
+    <div id="live-now" class="pane">
     <section><h2>Radios / links</h2><div id="radios" class="grid"></div></section>
     <div id="liveCharts" class="pane"></div>
     <section class="card"><h2>Stations</h2><div class="scroll"><table id="stas"></table></div></section>
@@ -223,13 +225,14 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
     <section class="card"><h2>Events (DFS, firmware, channel changes, joins, control audit)</h2><div id="wifiEvents" class="ev"></div></section>
     <section class="card"><h2>Hardware: TX per band</h2><div id="tx" class="grid"></div></section>
     <section class="card"><h2>Hardware queues / TWT / DFS</h2><div id="misc"></div></section>
-  </div>
-  <div id="tab-history" class="pane" hidden>
+    </div>
+    <div id="live-history" class="pane" hidden>
     <div id="histCharts" class="pane"></div>
     <p class="muted" id="histNote" style="font-size:12px">Bars are averages per column. With <i>+ Peaks</i>, a tick marks the busiest single
       sample inside the column. Hatched: no data (before the history starts, or while the monitor was not running). Dashed vertical lines:
       channel / DFS changes (orange) and monitor restarts (grey); hover a chart for the details. Station names come from the DHCP server's leases
       when it runs on this host, otherwise the last known IP address.</p>
+    </div>
   </div>
 </main>
 <script>
@@ -440,7 +443,7 @@ function renderHw(st) {
 
 
 // ------------------------------------------------------------- charts ----
-// Stacked-bar time series on canvas, shared by the Live and History tabs. A range is served from the
+// Stacked-bar time series on canvas, shared by both sides of the Wi-Fi tab. A range is served from the
 // raw 2 s samples (tier null) or from one of the daemon's averaged tiers; columns are re-bucketed to ~5 px.
 // A tier point is [t, mean, extreme]: the extreme is the busiest sample of the slot (the worst for SNR).
 const TIER = {"1m": {secs: 60, every: 30e3, finer: null}, "10m": {secs: 600, every: 120e3, finer: "1m"}, "1h": {secs: 3600, every: 300e3, finer: "10m"}};
@@ -824,7 +827,7 @@ function utilPanel(cv, keys, rng, opts = {}) {
     if (o.floor > 0) parts.push(`<span title="The 5th percentile of this radio's TX share: what it transmits with no clients (beacons, probe responses). Dashed line.">idle TX floor <b>${fmtPct(o.floor)}</b></span>`);
     if (eff.length >= 5) parts.push(`<span title="Client throughput on this band divided by the airtime this AP used above its idle floor, median over ${eff.length} columns with more than 1 Mb/s. A rough ceiling: it depends on the clients' rates and the traffic mix.">≈ <b>${fmtRate(quant(eff, .5))}</b> per 100 % airtime</span>`);
     let h = parts.join(" · ");
-    if (other > 50 && so / n > 2) h += `<div class="warnline">Most of the busy time is other networks or interference, not this AP. The Channel planner (Wi-Fi tab) compares channels.</div>`;
+    if (other > 50 && so / n > 2) h += `<div class="warnline">Most of the busy time is other networks or interference, not this AP. The Channel planner (on the Now side) compares channels.</div>`;
     opts.summary.innerHTML = h;
   }
   attach(o, (i, x, y) => {
@@ -1283,7 +1286,7 @@ function ChartView(host, id, ranges, defRange, opts = {}) {
   return view;
 }
 
-// the Live tab shows the airtime graphs inside the radio boxes instead of a separate section
+// the Now side shows the airtime graphs inside the radio boxes instead of a separate section
 const liveView = ChartView($("liveCharts"), "live", [["10 min", 600, null], ["1 h", 3600, "1m"]], 0, {util: false});
 const histView = ChartView($("histCharts"), "history", HISTORY_RANGES, 1, {patterns: true});
 
@@ -1520,7 +1523,7 @@ const histories = {
 };
 
 // ---- "Now | History" in a tab; the address is #ports or #ports/history
-const modes = {overview: "now", ports: "now", system: "now"}, modeSyncs = {};
+const modes = {overview: "now", ports: "now", live: "now", system: "now"}, modeSyncs = {};
 for (const tab of Object.keys(modes)) {
   const d = document.querySelector(`[data-mode="${tab}"]`);
   d.innerHTML = `<div class="seg" role="group" aria-label="Show"></div>`;
@@ -1651,11 +1654,12 @@ async function tickBoard() {
   board = b;
   $("model").textContent = b.identity.model;
   const tab = currentTab;
+  if (tab === "live") return;   // both its sides are drawn from the Wi-Fi state, see tick()
   if (modes[tab] === "history") { await histories[tab].refresh(false); return; }
   if (tab === "overview") { renderHealth(b); renderTiles(b); }
   if (tab === "ports") renderPorts(b);
   if (tab === "system") { renderSystem(b); await loadConns(false); }
-  if (tab !== "live" && tab !== "history") await refreshNowCharts(false);
+  await refreshNowCharts(false);
 }
 $("topo").addEventListener("click", ev => {
   const j = ev.target.closest("button[data-port]"); if (!j || !board) return;
@@ -1664,27 +1668,26 @@ $("topo").addEventListener("click", ev => {
 });
 
 // ---- tabs
-const TABS = ["overview", "ports", "live", "history", "system"];
+const TABS = ["overview", "ports", "live", "system"];
 let currentTab = "overview";
-/** where: a tab name, for the board tabs optionally with "/history" */
+/** where: a tab name, optionally with "/history"; "history" alone was the Wi-Fi history's own tab */
 function showTab(where) {
-  let [name, side] = String(where).split("/");
+  let [name, side] = (where === "history" ? "live/history" : String(where)).split("/");
   if (!TABS.includes(name)) name = "overview";
   currentTab = name;
   hideTip();
-  if (modes[name]) {
-    modes[name] = side === "history" ? "history" : "now";
-    modeSyncs[name]();
-    for (const m of ["now", "history"]) $(`${name}-${m}`).hidden = modes[name] !== m;
-  }
-  where = modes[name] === "history" ? name + "/history" : name;
+  const past = side === "history";
+  modes[name] = past ? "history" : "now";
+  modeSyncs[name]();
+  for (const m of ["now", "history"]) $(`${name}-${m}`).hidden = modes[name] !== m;
+  where = past ? name + "/history" : name;
   for (const n of TABS) $("tab-" + n).hidden = n !== name;
   document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   try { sessionStorage.setItem("cockpit:tab", where); } catch (e) {}
   if (location.hash !== "#" + where) history.replaceState(null, "", "#" + where);
-  if (name === "live") { liveView.refresh(false); updateStaViews(); if (lastSt) renderRadios(lastSt); }
-  else if (name === "history") histView.refresh(false);
-  else if (modes[name] === "history") histories[name].refresh(true);
+  if (name === "live" && past) histView.refresh(false);
+  else if (name === "live") { liveView.refresh(false); updateStaViews(); if (lastSt) renderRadios(lastSt); }
+  else if (past) histories[name].refresh(true);
   else tickBoard().catch(() => {});
 }
 document.querySelector("nav.tabs").addEventListener("click", ev => { const b = ev.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab + (modes[b.dataset.tab] === "history" ? "/history" : "")); });

@@ -9,19 +9,18 @@ the board.
 | **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, event log |
 | **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
 | **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
-| **Wi-Fi history** | traffic by band or station, connection times, clients per band, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
 | **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
 
-Overview, Ports and System have a **Now | History** switch. History works like the Wi-Fi one: 6 h to 1 year, averages or
-peaks, the figures of the period, the busy hours of the week and the volume per day, with link changes, health warnings and
-restarts marked on the charts. `#ports/history` in the address opens it directly. Besides what the Now side shows it has:
+Every tab has a **Now | History** switch. History covers 6 h to 1 year, as averages or with peaks, with the figures of the
+period, the busy hours of the week and the volume per day; link and channel changes, health warnings and restarts are marked
+on the charts. `#ports/history` in the address opens it directly. Besides what the Now side shows it has:
 
 - per port: how long the link was down, errors and dropped packets
 - storage reads and writes, and how full the connection table is
 - nftables: **named counters** (traffic) and **rules with a comment** (packets per minute). Other rules have no name that
   survives an edit of the ruleset, so they have no history. At most 32 are recorded, named ones first, and only those that have
   counted something.
-- Wi-Fi clients per band (in the Wi-Fi history)
+- Wi-Fi: traffic by band or station, connection times, clients per band, SNR, retries, channel load
 
 The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
 
@@ -70,9 +69,7 @@ Airtime fairness, band steering, Wi-Fi events and the mt76 hardware counters:
 
 ![Airtime fairness, band steering, events, hardware counters](docs/screenshots/wifi-airtime-hardware.png)
 
-### Wi-Fi history
-
-By station, with connection times and link quality:
+History by station, with connection times and link quality:
 
 ![7 days of traffic by station](docs/screenshots/wifi-history.png)
 

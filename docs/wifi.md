@@ -1,6 +1,6 @@
 # Wi-Fi: the mt7996 side
 
-Everything the former `mt7996app` did, in the **Wi-Fi** and **Wi-Fi history** tabs. Installation, the service and the
+Everything the former `mt7996app` did, in the **Wi-Fi** tab. Installation, the service and the
 rest of the board are in the [README](../README.md).
 
 **Monitoring (read-only)**
@@ -12,7 +12,7 @@ rest of the board are in the [README](../README.md).
 - **Traffic history** - client throughput per band or per station as stacked bars (download up, upload below),
   with a hover tooltip, legend, and totals / average / 95th percentile / peak for the shown period, plus airtime
   busy (tx / rx / other) per link. By station it adds when each station was connected, and its SNR and TX retries.
-  The **Wi-Fi** tab shows the last 10 min / 1 h; the **Wi-Fi history** tab shows 6 h to 1 year, plus the busy hours of
+  The tab's **Now** side shows the last 10 min / 1 h, its **History** side 6 h to 1 year, plus the busy hours of
   the week and the volume per day. Optionally persisted to disk, see [Traffic history](#traffic-history).
 - **Hardware counters** (mt76 debugfs) - TX attempts / success / PER, BA misses, A-MSDU histogram, xmit queues, TWT flows, DFS background-radar state.
 - **Event log** - channel changes, stations and MLO links joining/leaving, hostapd DFS/CAC state changes, and DFS /
@@ -65,13 +65,14 @@ Only phys bound to the `mt7996e` driver are shown, unless you pass `--any-driver
 
 ## The dashboard
 
-Two tabs (the choice is kept in the URL: **Wi-Fi** is `#live`, **Wi-Fi history** is `#history`):
+The Wi-Fi tab has two sides (the choice is kept in the URL: **Now** is `#live`, **History** is `#live/history`; `#history`, its
+address in mt7996app, still works):
 
-- **Wi-Fi** - radios / links (each box with its last 10 min of airtime as tx / rx / other bars), the 10 min and 1 h traffic charts, stations (click a row for per-link graphs), channel
+- **Now** - radios / links (each box with its last 10 min of airtime as tx / rx / other bars), the 10 min and 1 h traffic charts, stations (click a row for per-link graphs), channel
   planner, airtime fairness, band steering, event log and the hardware panels. Updates every `--interval`.
-- **Wi-Fi history** - the same traffic and channel-load charts over **6 h, 24 h, 7 days, 30 days or 1 year**.
+- **History** - the same traffic and channel-load charts over **6 h, 24 h, 7 days, 30 days or 1 year**.
 
-Both tabs share the chart controls and behaviour:
+Both sides share the chart controls and behaviour:
 
 - **Traffic**: client throughput as stacked bars, *download* (AP to clients) on top and *upload* below, each with its
   own scale. Group **by band** (2.4 / 5 / 6 GHz) or **by station** (the 7 busiest stations in the period, the rest
@@ -87,9 +88,9 @@ Both tabs share the chart controls and behaviour:
   since when it is connected or when it was last seen. A stretch the monitor did not record does not split a
   session. Then a **Link quality** card with the SNR (average, and the worst sample on hover) and
   the TX retry ratio of the stations in the chart.
-- **Clients** (Wi-Fi history only): associated stations per band and in total. An MLO client counts on each band it has a link
+- **Clients** (History only): associated stations per band and in total. An MLO client counts on each band it has a link
   on, and once in the total.
-- **Channel load** (the radio boxes on Wi-Fi; its own section on Wi-Fi history): airtime busy per link, split into this
+- **Channel load** (the radio boxes on Now; its own section on History): airtime busy per link, split into this
   radio's TX (beacons included), its RX and other busy. RX counts every frame the radio decodes, so it includes
   neighbouring networks' frames; *other busy* is busy time it could not decode (overlapping networks, interference).
   The y axis is the percentage of time the channel was busy and scales to the busiest bar, so read the labels.
@@ -141,8 +142,8 @@ Throughput (per band and per station) and channel load are averaged into three t
 
 | Tier | Resolution | Kept for | Used for |
 |---|---|---|---|
-| raw | poll interval | 10 min | Wi-Fi tab, 10 min |
-| `1m` | 1 min | 24 h | Wi-Fi 1 h, Wi-Fi history 6 h / 24 h |
+| raw | poll interval | 10 min | Now, 10 min |
+| `1m` | 1 min | 24 h | Now 1 h, History 6 h / 24 h |
 | `10m` | 10 min | 30 days | History 7 / 30 days |
 | `1h` | 1 h | 1 year | History 1 year |
 
@@ -185,7 +186,7 @@ start_service() {
 
 procd stops the service with `SIGTERM` as well, so `/etc/init.d/rpi4pro-cockpit restart` also saves first.
 
-**Check that it works**: after a restart, the Wi-Fi history tab should still show the time before it, with only the
+**Check that it works**: after a restart, the history of the Wi-Fi tab should still show the time before it, with only the
 restart itself as a gap. The event log (Wi-Fi tab) has a line `history restored from <file> (N series)`; the very first start has no file yet, so the line appears from the second start on. If it says
 `cannot read` / `cannot save` instead, check the path's permissions and that its directory exists (`StateDirectory=`
 and `mkdir -p` create it, `--history-file` does not).
