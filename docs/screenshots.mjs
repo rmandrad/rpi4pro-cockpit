@@ -1,7 +1,7 @@
-// Takes every screenshot of the README with headless Chrome. usage: node screenshots.mjs http://127.0.0.1:PORT OUTDIR
+// Takes every screenshot of the README with headless Chrome. usage: node screenshots.mjs http://127.0.0.1:PORT OUTDIR [name ...]
 import {spawn} from "node:child_process";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
-const [,, base, out] = process.argv, port = 9333, prof = fs.mkdtempSync(path.join(os.tmpdir(), "shots-"));
+const [,, base, out, ...only] = process.argv, port = 9333, prof = fs.mkdtempSync(path.join(os.tmpdir(), "shots-"));
 const chrome = spawn(process.env.CHROME || "google-chrome-stable", ["--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + prof, "--no-first-run", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let pages;
@@ -31,10 +31,12 @@ const shots = [
   ["wifi-history", "history", {hist: {range: 2, group: "sta", peaks: true}, max: 1500}],
   ["wifi-history-band", "history", {hist: {range: 2, group: "band", peaks: true}, hover: 1, max: 700}],
   ["wifi-history-patterns", "history", {hist: {range: 2, group: "band", peaks: true}, from: card("Channel load")}],
-  ["system-offload", "system", {range: 2, to: card("Largest connections")}],
+  ["system-offload", "system", {range: 2, to: `document.getElementById("offl")`}],
+  ["system-connections", "system", {act: `document.querySelector("#connPath [data-path=hw]").click()`, from: card("Connections"), to: card("Connections"), max: 900}],
   ["system-hardware", "system", {range: 2, from: card("Expansion slots")}],
 ];
 for (const [file, tab, o] of shots) {
+  if (only.length && !only.includes(file)) continue;
   const width = o.width || 1280;
   await cdp("Emulation.setDeviceMetricsOverride", {width, height: 900, deviceScaleFactor: 1, mobile: width < 500});
   await cdp("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: o.dark ? "dark" : "light"}]});

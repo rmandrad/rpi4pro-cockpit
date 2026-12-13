@@ -133,8 +133,10 @@ table.heat td.nd { background: repeating-linear-gradient(45deg, var(--line) 0 2p
 .days .d.ev { border-bottom-color: var(--warn); }
 .days .d:hover { outline: 1px solid var(--muted); }
 .dlab { display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px; }
+input[type="search"] { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 260px; max-width: 100%; }
+#conns { margin-top: 8px; } #connMore { margin-top: 10px; }
 i.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; } .two > * { min-width: 0; }
+.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; } .two > * { min-width: 0; } .two > .wide { grid-column: 1 / -1; }
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .tile .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .tile .sub { font-size: 12px; }
 .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
@@ -186,7 +188,10 @@ button.jack:not(.up) { opacity: .65; } button.jack .rates { font-variant-numeric
       <p class="muted" style="margin:0 0 6px;font-size:12px">Forward rules see a connection only until it is offloaded; after that its packets skip the chains. These counts are therefore what is left for the CPU and do not add up with the hardware figures above.</p>
       <div class="scroll"><table id="nftc"></table></div></section>
     <section><h2>Other engines</h2><div id="offl" class="grid"></div></section>
-    <section class="card"><h2>Largest connections</h2><div class="scroll"><table id="flows"></table></div></section>
+    <section class="card"><h2>Connections</h2>
+      <div class="bar-row"><div id="connPath" class="seg" role="group" aria-label="Path"></div>
+        <input id="connQ" type="search" placeholder="address, port, protocol or state" aria-label="Filter connections" autocomplete="off"><span id="connNote" class="muted"></span></div>
+      <div class="scroll"><table id="conns"></table></div><button id="connMore" hidden>Show more</button></section>
     <section><h2>Expansion slots</h2><div id="slots" class="grid"></div></section>
     <section><h2>Storage</h2><div id="stor" class="grid"></div></section>
     <section class="card"><h2>CPU cores</h2><div class="scroll"><table id="cores"></table></div></section>
@@ -1243,7 +1248,7 @@ try { brSel = Math.min(BR.length - 1, Math.max(0, +(localStorage.getItem("cockpi
  */
 function boardChart(host, o) {
   const el = document.createElement("section");
-  el.className = "card";
+  el.className = o.wide ? "card wide" : "card";
   el.innerHTML = `<h2></h2><canvas class="chart" tabindex="0" role="img"></canvas><div class="legend static"></div>`;
   host.append(el);
   const cv = el.querySelector("canvas"), head = el.querySelector("h2"), lg = el.querySelector(".legend");
@@ -1279,7 +1284,7 @@ function boardChart(host, o) {
   return v;
 }
 const zeroUp = floor => a => [0, niceMax(Math.max(0, ...finite(a.flat())), floor)];
-const fmtC = v => Math.round(v) + " °C", fmtW = v => trimZ((+v).toFixed(1)) + " W", fmtN = v => String(Math.round(v));
+const fmtC = v => Math.round(v) + " °C", fmtN = v => String(Math.round(v));
 
 async function refreshBoardCharts(force) {
   for (let t = BR[brSel][2]; t; t = TIER[t].finer) await fetchTier(t, force);
@@ -1313,8 +1318,7 @@ boardChart($("ovCharts"), {title: "WAN", fmt: fmtRate, bounds: zeroUp(1), series
 boardChart($("ovCharts"), {title: "CPU load", fmt: fmtPct, bounds: () => [0, 100], series: () => [{key: "board:cpu:busy", label: "Busy", color: "--s1"}, {key: "board:cpu:softirq", label: "of which packet processing (softirq)", color: "--s2"}]});
 boardChart($("ovCharts"), {title: "Temperature: SoC and Wi-Fi", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(true)});
 boardChart($("ovCharts"), {title: "Temperature: PHYs, SFP, storage", fmt: fmtC, bounds: tempBounds, series: () => tempSeries(false)});
-boardChart($("ovCharts"), {title: "Input power", fmt: fmtW, bounds: zeroUp(5), series: () => [{key: "board:watts", label: "Power", color: "--s1"}]});
-boardChart($("ovCharts"), {title: "Connections by path", fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]});
+boardChart($("ovCharts"), {title: "Connections by path", wide: true, fmt: fmtN, bounds: zeroUp(10), series: () => [{key: "flows:hw", label: "Hardware", color: "--s3"}, {key: "flows:sw", label: "Software flow table", color: "--s1"}, {key: "flows:slow", label: "Normal stack", color: "--s2"}]});
 boardChart($("syChart"), {title: "Traffic by path", note: () => "both directions, from connection tracking", fmt: fmtRate, bounds: zeroUp(1), series: () => [{key: "path:hw", label: "Hardware (PPE)", color: "--s3"}, {key: "path:sw", label: "Software flow table", color: "--s1"}, {key: "path:slow", label: "Normal stack", color: "--s2"}]});
 const selected = () => board?.ports?.find(p => p.name === selPort) || wanPort() || board?.ports?.find(p => p.max_mbps);
 boardChart($("ptChart"), {title: () => { const p = selected(); return p ? p.title : "Port"; }, note: () => selected()?.name, fmt: fmtRate, bounds: zeroUp(1), series: () => portSeries(selected()), marks: e => e.kind === "port" && e.msg.includes(`(${selected()?.name})`)});
@@ -1327,12 +1331,11 @@ const fmtLink = m => m == null ? "up" : m >= 1000 ? trimZ((m / 1000).toFixed(1))
 const tile = (label, value, sub, bar = "") => `<div class="card tile"><div class="muted">${esc(label)}</div><div class="big">${value}</div><div class="muted sub">${sub || "&nbsp;"}</div>${bar}</div>`;
 
 function renderTiles(b) {
-  const cpu = b.zones.find(z => z.name.startsWith("cpu")) || b.zones[0], w = wanPort(), f = b.offload.flows, p = b.power, fan = b.fan;
+  const cpu = b.zones.find(z => z.name.startsWith("cpu")) || b.zones[0], w = wanPort(), f = b.offload.flows, fan = b.fan;
   const sta = lastSt ? lastSt.stations.length : null, out = [];
   if (w) out.push(tile("WAN", w.up ? `↓ ${esc(fmtRate(w.mbps_rx))}` : "down", w.up ? `↑ ${esc(fmtRate(w.mbps_tx))} · ${esc(fmtLink(w.speed))}${w.medium ? " " + esc(w.medium) : ""}` : esc(w.name), meter(w.util_pct, loadCls(w.util_pct))));
   out.push(tile("CPU", fmt(b.cpu.busy_pct, 0, " %"), `${fmt(b.cpu.freq_mhz, 0, " MHz")} · load ${b.cpu.load.map(x => fmt(x, 1)).join(" ")}`, meter(b.cpu.busy_pct, loadCls(b.cpu.busy_pct))));
   if (cpu) out.push(tile("CPU temperature", fmt(cpu.temp, 0, " °C"), fan ? `fan ${fmt(fan.duty_pct, 0, " %")}${fan.level != null ? ` (level ${fan.level} of ${fan.max_level ?? "?"})` : ""}` : "no fan found", meter(cpu.temp / 1.25, cpu.temp >= 110 ? "m-bad" : cpu.temp >= 85 ? "m-warn" : "")));
-  if (p) out.push(tile("Input power", `${p.calibrated ? "" : "≈ "}${fmt(p.watts, 1, " W")}`, `${fmt(p.volts, 2, " V")} · ${fmt(p.amps, 2, " A")}${p.calibrated ? "" : ` <span title="The device tree does not give the INA226 shunt value, so the driver assumes ${p.shunt_mohm} mΩ. Compare with a power meter and set --shunt-mohm.">(uncalibrated)</span>`}`));
   if (b.mem) out.push(tile("Memory", fmt(b.mem.used_pct, 0, " %"), `${fmt((b.mem.total_mb - b.mem.available_mb) / 1024, 1)} of ${fmt(b.mem.total_mb / 1024, 1, " GB")}`, meter(b.mem.used_pct, loadCls(b.mem.used_pct))));
   const pr = b.offload.rates, pt = pr && b.offload.counted !== false ? pr.hw + pr.sw + pr.slow : 0;
   if (f) out.push(pt > 0 ? tile("Traffic in hardware", fmtPct(pr.hw / pt * 100), `${f.hw} of ${f.total} connections`, meter(pr.hw / pt * 100)) : tile("Offloaded flows", String(f.hw), `of ${f.total} connections in hardware`, meter(f.total ? f.hw / f.total * 100 : 0)));
@@ -1398,8 +1401,7 @@ function renderSystem(b) {
   $("nftc").innerHTML = !cs.length ? `<tr><td class="muted">${nft ? "no counters in the ruleset" : "nftables not readable"}</td></tr>`
     : `<tr><th>Chain</th><th>Rule or counter</th><th class="num">Now</th><th class="num">Volume</th><th class="num">Packets</th></tr>` + cs.slice(0, CMAX).map(c => `<tr><td>${esc(c.table)}${c.chain ? " / " + esc(c.chain) : ""}</td><td style="white-space:normal">${c.chain ? "" : '<span class="muted">named</span> '}${esc(c.text)}${c.offloads ? ' <span class="pill">offloads</span>' : ""}</td>
       <td class="num">${c.mbps != null ? esc(fmtRate(c.mbps)) : "–"}</td><td class="num">${esc(fmtVol(c.bytes / 1e6))}</td><td class="num">${c.packets}</td></tr>`).join("") + (cs.length > CMAX ? `<tr><td colspan="5" class="muted">and ${cs.length - CMAX} quieter ones</td></tr>` : "");
-  $("flows").innerHTML = !f ? '<tr><td class="muted">no data</td></tr>' : !f.accounting ? '<tr><td class="muted">Volumes per connection need accounting: sysctl net.netfilter.nf_conntrack_acct=1</td></tr>'
-    : `<tr><th>From</th><th>To</th><th>Protocol</th><th>Path</th><th class="num">Volume</th></tr>` + f.top.map(x => `<tr><td>${esc(x.src)}</td><td>${esc(x.dst)}</td><td>${esc(x.proto)}</td><td>${esc(x.path)}</td><td class="num">${esc(fmtVol(x.bytes / 1e6))}</td></tr>`).join("");
+  renderConnTabs(f);
   $("slots").innerHTML = b.slots.map(s => `<div class="card"><div class="top"><b>${esc(s.title)}</b><span class="muted">${esc(s.controller)}</span></div>${s.devices.length ? kv([...s.devices.map(d => [d.class, `${esc(d.id)} <span class="muted">${esc(d.driver || "no driver")}</span>`]),
     ["Link", `<span class="${s.degraded ? "sig-mid" : ""}">${fmt(s.speed_gt, 1)} GT/s x${s.width ?? "?"}</span>${s.degraded ? ` <span class="muted">(could be ${fmt(s.best_speed_gt, 1)} x${s.best_width})</span>` : ""}`], ["Corrected errors", s.aer_correctable || null], ["Uncorrected errors", s.aer_fatal || null]]) : `<div class="muted">${s.enabled ? "empty" : "empty or controller off"}</div>`}</div>`).join("");
   $("cores").innerHTML = `<tr><th>Core</th><th class="num">Busy</th><th class="num">Softirq</th><th class="num">Dropped packets</th><th class="num">Polls cut short</th></tr>` + b.cpu.cores.map((x, i) => `<tr><td>CPU ${i}</td><td class="num">${fmt(x.busy_pct, 0, " %")}</td><td class="num">${fmt(x.softirq_pct, 0, " %")}</td><td class="num">${x.drops}</td><td class="num">${x.squeezed}</td></tr>`).join("");
@@ -1413,6 +1415,33 @@ function renderSystem(b) {
     + (b.mounts.length ? `<div class="card"><b>File systems</b>${b.mounts.map(x => `<div class="busy"><span>${esc(x.at)} <span class="muted">${esc(x.fs)}${x.read_only ? ", read-only" : ""}</span></span><span>${fmt(x.used_pct, 0, " %")} of ${esc(fmtVol(x.size_mb))}</span></div>${meter(x.used_pct, loadCls(x.used_pct))}`).join("")}</div>` : "");
 }
 
+// ---- conntrack entries by path; the daemon reads the table every 10 s
+const PATHS = [["", "All"], ["hw", "Hardware"], ["sw", "Software"], ["slow", "Normal stack"]], PATH_COLOR = {hw: "--s3", sw: "--s1", slow: "--s2"};
+const CONN_STEP = 50;
+let connPath = "", connLimit = CONN_STEP, connAt = 0, connSeq = 0;
+function renderConnTabs(f) {
+  const n = {"": f?.total, hw: f?.hw, sw: f?.sw, slow: f?.slow}, host = $("connPath");
+  if (!host.children.length) for (const [k] of PATHS) { const b = document.createElement("button"); b.dataset.path = k; host.append(b); }
+  PATHS.forEach(([k, label], i) => { host.children[i].textContent = `${label} (${n[k] ?? "–"})`; host.children[i].setAttribute("aria-pressed", String(k === connPath)); });
+}
+async function loadConns(force) {
+  if (!force && Date.now() - connAt < 10e3) return;
+  connAt = Date.now();
+  const seq = ++connSeq, r = await (await fetch(`/api/connections?path=${connPath}&limit=${connLimit}&q=${encodeURIComponent($("connQ").value)}`, {cache: "no-store"})).json();
+  if (seq !== connSeq) return;   // a newer request is under way
+  const f = board?.offload.flows, unc = board?.offload.counted === false;
+  $("conns").innerHTML = !r.items.length ? `<tr><td class="muted">${f ? "no matching connections" : "connection table not readable (needs root and nf_conntrack)"}</td></tr>`
+    : `<tr><th>Path</th><th>From</th><th>To</th><th>Protocol</th><th>State</th><th class="num">Now</th><th class="num">Volume</th><th class="num">Packets</th></tr>` + r.items.map(c => {
+      const blind = unc && c.path !== "slow", num = (v, s) => `<td class="num">${v == null || blind ? "–" : s(v)}</td>`;
+      return `<tr><td><i class="sw" style="background:var(${PATH_COLOR[c.path]})"></i> ${esc(PATHS.find(p => p[0] === c.path)[1])}</td><td>${esc(c.src)}</td><td>${esc(c.dst)}</td><td>${esc(c.proto)}</td><td>${esc(c.state || "–")}</td>
+        ${num(c.mbps, v => esc(fmtRate(v)))}${num(c.bytes, v => esc(fmtVol(v / 1e6)))}${num(c.packets, v => v)}</tr>`; }).join("");
+  $("connNote").textContent = `${r.items.length} of ${r.matching}, ${f?.accounting ? "busiest first" : "no volumes: accounting is off"}`;
+  $("connMore").hidden = r.items.length >= r.matching;
+}
+$("connPath").addEventListener("click", ev => { const b = ev.target.closest("button"); if (!b) return; connPath = b.dataset.path; connLimit = CONN_STEP; renderConnTabs(board?.offload.flows); loadConns(true).catch(() => {}); });
+$("connQ").addEventListener("input", () => { clearTimeout(loadConns.t); loadConns.t = setTimeout(() => { connLimit = CONN_STEP; loadConns(true).catch(() => {}); }, 250); });
+$("connMore").addEventListener("click", () => { connLimit += connLimit < 400 ? 150 : 500; loadConns(true).catch(() => {}); });
+
 async function tickBoard() {
   const b = await (await fetch("/api/board", {cache: "no-store"})).json();
   if (!b.ts) return;
@@ -1421,7 +1450,7 @@ async function tickBoard() {
   const tab = currentTab;
   if (tab === "overview") { renderHealth(b); renderTiles(b); }
   if (tab === "ports") renderPorts(b);
-  if (tab === "system") renderSystem(b);
+  if (tab === "system") { renderSystem(b); await loadConns(false); }
   if (tab !== "live" && tab !== "history") await refreshBoardCharts(false);
 }
 $("topo").addEventListener("click", ev => {

@@ -6,6 +6,7 @@
 //!   GET  /api/history    time series; `?tier=1m|10m|1h` the long tiers (24 h / 30 d / 1 y of averages)
 //!   GET  /api/history/meta  station details and notable events kept with the history
 //!   GET  /api/board      the rest of the board: SoC, sensors, ports, SFP, PCIe, storage, offload
+//!   GET  /api/connections  conntrack entries, busiest first: `?path=hw|sw|slow&q=TEXT&limit=N`
 //!   GET  /api/events     event log, `?since=ID` for incremental reads
 //!   POST /api/control    JSON action, header `X-Token: <token>`
 use crate::collector::Collector;
@@ -46,6 +47,18 @@ fn query_u64(url: &str, key: &str) -> u64 {
         .find(|(k, _)| *k == key)
         .and_then(|(_, v)| v.parse().ok())
         .unwrap_or(0)
+}
+
+/// A query value with its %XX and `+` decoded.
+fn query_str(url: &str, key: &str) -> String {
+    let v = url.split_once('?').map_or("", |x| x.1).split('&').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == key).map_or("", |x| x.1);
+    let (b, mut out, mut i) = (v.as_bytes(), vec![], 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| b.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        out.push(hex.unwrap_or(if b[i] == b'+' { b' ' } else { b[i] }));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn handle_control(mut req: tiny_http::Request, col: &Collector) {
@@ -100,6 +113,21 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                     respond(req, 200, body, "application/json")
                 }
                 (tiny_http::Method::Get, "/api/board") => respond(req, 200, board.json().as_bytes().to_vec(), "application/json"),
+                (tiny_http::Method::Get, "/api/connections") => {
+                    use crate::board::offload::Path;
+                    let path = match query_str(&url, "path").as_str() {
+                        "" => None,
+                        "hw" => Some(Path::Hw),
+                        "sw" => Some(Path::Sw),
+                        "slow" => Some(Path::Slow),
+                        _ => return respond(req, 400, b"unknown path (use hw, sw or slow)\n".to_vec(), "text/plain"),
+                    };
+                    let limit = match query_u64(&url, "limit") {
+                        0 => 100,
+                        n => n.min(5000) as usize,
+                    };
+                    respond(req, 200, board.connections(path, &query_str(&url, "q"), limit).into_bytes(), "application/json")
+                }
                 (tiny_http::Method::Get, "/api/history") => {
                     let tier = url.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("tier=")));
                     match col.history_json(tier) {
@@ -111,7 +139,7 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
                 (tiny_http::Method::Get, "/api/events") => {
                     respond(req, 200, log.json(query_u64(&url, "since")).into_bytes(), "application/json")
                 }
-                (_, "/" | "/index.html" | "/api/state" | "/api/board" | "/api/history" | "/api/history/meta" | "/api/events" | "/api/control") => {
+                (_, "/" | "/index.html" | "/api/state" | "/api/board" | "/api/connections" | "/api/history" | "/api/history/meta" | "/api/events" | "/api/control") => {
                     respond(req, 405, b"method not allowed\n".to_vec(), "text/plain")
                 }
                 _ => respond(req, 404, b"not found\n".to_vec(), "text/plain"),
@@ -123,7 +151,15 @@ pub fn serve(col: Arc<Collector>, board: Arc<crate::board::Board>, log: Arc<crat
 
 #[cfg(test)]
 mod tests {
-    use super::query_u64;
+    use super::{query_str, query_u64};
+
+    #[test]
+    fn query_decoding() {
+        assert_eq!(query_str("/x?path=hw&q=%5B2001%3Adb8%3A%3A1%5D+a", "q"), "[2001:db8::1] a");
+        assert_eq!(query_str("/x?q=100%", "q"), "100%");
+        assert_eq!(query_str("/x?q=%zz%4", "q"), "%zz%4");
+        assert_eq!(query_str("/x", "q"), "");
+    }
 
     #[test]
     fn since_query() {

@@ -6,11 +6,11 @@ the board.
 
 | Tab | Shows |
 |---|---|
-| **Overview** | what needs attention, WAN / CPU / temperature / power / memory / offload at a glance, charts from 10 min to 1 year, event log |
+| **Overview** | what needs attention, WAN / CPU / temperature / memory / offload at a glance, charts from 10 min to 1 year, event log |
 | **Ports** | every port grouped by the switch it hangs off, the load on each switch's shared 10G uplink, traffic per port, SFP modules (identity, light levels, alarms) |
 | **Wi-Fi** | radios and airtime, MLO stations per link, channel / puncturing planner, airtime fairness, band steering, mt76 hardware counters; optional control |
 | **Wi-Fi history** | traffic by band or station, connection times, SNR, retries, channel load and weekly patterns, 6 h to 1 year |
-| **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, WED, EIP-197, largest connections, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
+| **System** | traffic by path (PPE, software flow table, normal stack) beside the nftables flowtables and counters, the connection list by path, WED, EIP-197, PCIe slots and link speed, storage and flash wear, per-core load, sensors, clocks, USB |
 
 The Wi-Fi part is documented in **[docs/wifi.md](docs/wifi.md)**.
 
@@ -67,9 +67,13 @@ Channel load per link, the busy hours of the week and the volume per day:
 
 ### System
 
-Offload: traffic by path, flowtables, nftables counters, WED and crypto engine, largest connections:
+Offload: traffic by path, flowtables, nftables counters, WED and crypto engine:
 
 ![System tab, offload half](docs/screenshots/system-offload.png)
+
+Every tracked connection, by path (hardware, software flow table, normal stack), busiest first, with a filter:
+
+![Connections offloaded to hardware](docs/screenshots/system-connections.png)
 
 Slots, storage, cores, board, sensors and USB:
 
@@ -149,14 +153,14 @@ All options of mt7996app plus:
 
 | Option | Meaning |
 |---|---|
-| `--shunt-mohm R` | Value of the INA226 current shunt. The device tree does not give it, so the kernel driver assumes 10 mΩ and the page marks power as uncalibrated. Compare with a power meter once: `R = 10 x shown watts / real watts`. |
+| `--shunt-mohm R` | Value of the INA226 current shunt, for boards where that chip works (see Known limits). The device tree does not give it, so 10 mΩ is assumed. Compare with a power meter once: `R = 10 x shown watts / real watts`. |
 | `--offload-debugfs` | Also read `ppe*/bind` and `wed*/txinfo`. **This changes accounting**: the PPE counters clear when read and the driver takes its flow statistics from the same counters, so conntrack loses the bytes read here. Flow counts do not need it; they come from conntrack's `[HW_OFFLOAD]` flag. |
 
 Environment variables are `COCKPIT_LISTEN`, `COCKPIT_BIND`, `COCKPIT_PORT` and `COCKPIT_TOKEN`. The rest is in `--help`.
 
 ## Where the numbers come from
 
-CPU, traffic, temperature zone, fan and power are read every `--interval` (2 s); sources behind I2C or MDIO, the
+CPU, traffic, temperature zone and fan are read every `--interval` (2 s); sources behind I2C or MDIO, the
 connection table, PCIe and storage every 10 s, all on a thread of their own so that they cannot delay the Wi-Fi collector.
 
 | Shown | Source |
@@ -166,7 +170,6 @@ connection table, PCIe and storage every 10 s, all on a thread of their own so t
 | PCIe slot | controller address. Not the PCI domain: `pcie2` is domain 3 and `pcie3` domain 2 |
 | SFP state, module, light levels | `debugfs/sfp1`, `sfp2`, ethtool ioctls, hwmon |
 | 10G PHY, Wi-Fi, NVMe temperatures | hwmon |
-| Input power | INA226 through IIO (`CONFIG_INA2XX_ADC`) |
 | Connections and traffic by path | `/proc/net/nf_conntrack` (`[HW_OFFLOAD]`, `[OFFLOAD]`); traffic is the growth of its byte counts |
 | Flowtables, rule and named counters | `nft -t list ruleset` as text: nft's JSON leaves out the `offload` and `counter` flags |
 | Driver error counters | `ETHTOOL_GSTATS` |
@@ -189,6 +192,8 @@ Three counters that are easy to mix up:
 
 ## Known limits
 
+- No power figures on the page: the INA226 in the device tree does not answer on the R4 Pro 8X this was run on
+  (`ina2xx_adc 3-0040: error configuring the device`). If yours works, `--once` and `GET /api/board` report it.
 - Traffic by path is approximate: the kernel fetches PPE statistics every few seconds, and what a connection moved after
   the last reading (10 s) is lost when it closes. "Normal stack" includes the router's own traffic.
 - "Hardware" is the kernel's `[HW_OFFLOAD]` flag, the same as in `conntrack -L` (which lists IPv4 only unless given `-f ipv6`).
@@ -201,6 +206,7 @@ Three counters that are easy to mix up:
 ## Code
 
 `src/board/` is the new part; the other files in `src/` come from mt7996app at `6a0e7eb`. All board reads go through `board/fs.rs`, which can be pointed at a fixture directory (see the tests).
+`GET /api/connections?path=hw|sw|slow&q=TEXT&limit=N` returns conntrack entries (default 100, at most 5000).
 `GET /api/board` returns the board state; its series are in `/api/history` as `board:*`, `port:*`, `flows:*` and `path:*`.
 
 ## License

@@ -17,6 +17,17 @@ fn r1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
+/// Connection `i` of the demo, between private and documentation addresses.
+fn demo_conn(i: u64, path: offload::Path, t: f64) -> offload::Conn {
+    let (a, b) = (i * 7919 % 200, i * 104_729 % 250);
+    let udp = i % 5 == 0;
+    let (src, dst) = if i % 9 == 4 { (format!("[2001:db8::{:x}]", 16 + a), format!("[2001:db8:1::{b:x}]")) } else { (format!("192.168.1.{}", 20 + a), format!("{}.{}", if i % 2 == 0 { "203.0.113" } else { "198.51.100" }, 1 + b)) };
+    // a few large flows, a long tail
+    let mbps = (300.0 / (1.0 + i as f64 * 1.7) * wob(t, i as f64) * 1000.0).round() / 1000.0;
+    let state = if udp { (i % 35 == 0 && path == offload::Path::Slow).then_some("UNREPLIED") } else if path == offload::Path::Slow { Some(["ESTABLISHED", "TIME_WAIT", "SYN_SENT"][(i % 3) as usize]) } else { None };
+    offload::Conn::demo(if udp { "udp" } else { "tcp" }, state, format!("{src}:{}", 32_768 + i * 37 % 28_000), format!("{dst}:{}", [443, 80, 53, 22, 8443][(i % 5) as usize]), path, ((4e9 / (1.0 + i as f64)) + mbps * t * 125e3) as u64, mbps)
+}
+
 impl Demo {
     pub fn sample(&mut self, now: f64) -> BoardState {
         if self.t0 == 0.0 {
@@ -97,10 +108,11 @@ impl Demo {
             devices: devs,
             ..Default::default()
         };
-        let flow = |src: &str, dst: &str, path, mb: f64| offload::Flow { proto: "tcp".into(), src: src.into(), dst: dst.into(), path, bytes: ((mb + t * 2.0) * 1e6) as u64 };
+        let conns = (0..hw + 64 + 210).map(|i| demo_conn(i, if i < hw { offload::Path::Hw } else if i < hw + 64 { offload::Path::Sw } else { offload::Path::Slow }, t)).collect();
         BoardState {
             ts: now,
             demo: true,
+            conns: Arc::new(conns),
             identity: soc::Identity {
                 model: "Bananapi BPI-R4 Pro 8X".into(),
                 is_r4pro: true,
@@ -187,7 +199,6 @@ impl Demo {
                     slow: 210,
                     by_proto: [("tcp".to_string(), hw), ("udp".to_string(), 262), ("icmp".to_string(), 12)].into(),
                     accounting: true,
-                    top: vec![flow("192.168.1.20:51544", "203.0.113.10:443", "hardware", 48210.0), flow("192.168.1.31:40112", "198.51.100.7:443", "hardware", 9120.0), flow("[2001:db8::20]:50222", "[2001:db8:1::5]:443", "software", 830.0), flow("192.168.1.44:60120", "198.51.100.40:22", "stack", 95.0)],
                     ..Default::default()
                 }),
                 rates: (dt > 0.0).then(|| offload::PathRates { hw: r1(wan * 1.02), sw: r1(38.0 * wob(t, 20.0)), slow: r1(16.0 * wob(t, 21.0)) }),

@@ -48,12 +48,27 @@ pub struct Flows {
     pub sw: u64,
     pub slow: u64,
     pub by_proto: BTreeMap<String, u64>,
-    /// conntrack accounting is on, so `top` has volumes
+    /// conntrack accounting is on: connections have byte counts
     pub accounting: bool,
-    pub top: Vec<Flow>,
-    /// (connection, path, bytes) of every connection with byte counts
+    /// every connection; served by `GET /api/connections`, not with the board state
     #[serde(skip)]
-    pub(super) volumes: Vec<(u64, Path, u64)>,
+    pub conns: Vec<Conn>,
+}
+
+/// One conntrack entry; `bytes` / `packets` are both directions and need accounting.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Conn {
+    pub proto: String,
+    /// TCP state, or UNREPLIED
+    pub state: Option<String>,
+    pub src: String,
+    pub dst: String,
+    pub path: Path,
+    pub bytes: Option<u64>,
+    pub packets: Option<u64>,
+    pub mbps: Option<f64>,
+    #[serde(skip)]
+    key: u64,
 }
 
 #[derive(Serialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -63,21 +78,22 @@ pub struct PathRates {
     pub slow: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Path {
-    Hw,
-    Sw,
-    Slow,
+impl Conn {
+    pub(super) fn demo(proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
+        Self { proto: proto.into(), state: state.map(Into::into), src, dst, path, bytes: Some(bytes), packets: Some(bytes / 1100), mbps: Some(mbps), key: 0 }
+    }
 }
 
-impl Path {
-    fn name(self) -> &'static str {
-        match self {
-            Path::Hw => "hardware",
-            Path::Sw => "software",
-            Path::Slow => "stack",
-        }
-    }
+/// How the packets of a connection travel.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Path {
+    /// in the PPE
+    Hw,
+    /// software flow table
+    Sw,
+    /// normal network stack
+    Slow,
 }
 
 /// Identity of a connection: protocol and original tuple (the first of each key on the line).
@@ -99,18 +115,21 @@ struct PathMeter {
 }
 
 impl PathMeter {
-    fn step(&mut self, f: &Flows, now: f64) -> Option<PathRates> {
-        let cur: HashMap<u64, u64> = f.volumes.iter().map(|v| (v.0, v.2)).collect();
+    /// Also fills in the rate of each connection.
+    fn step(&mut self, f: &mut Flows, now: f64) -> Option<PathRates> {
+        let cur: HashMap<u64, u64> = f.conns.iter().filter_map(|c| Some((c.key, c.bytes?))).collect();
         let (at, old) = self.prev.replace((now, cur))?;
         if now <= at || !f.accounting {
             return None;
         }
         let mut sum = [0u64; 3];
-        for (k, path, bytes) in &f.volumes {
-            let before = old.get(k).copied().filter(|b| b <= bytes).unwrap_or(0);
-            sum[*path as usize] += bytes - before;
-        }
         let r = |b: u64| (b as f64 * 8.0 / (now - at) / 1e3).round() / 1e3;
+        for c in &mut f.conns {
+            let Some(bytes) = c.bytes else { continue };
+            let grown = bytes - old.get(&c.key).copied().filter(|b| *b <= bytes).unwrap_or(0);
+            sum[c.path as usize] += grown;
+            c.mbps = Some(r(grown));
+        }
         Some(PathRates { hw: r(sum[0]), sw: r(sum[1]), slow: r(sum[2]) })
     }
 }
@@ -127,17 +146,6 @@ pub fn parse_pending(t: &str) -> Option<(i64, i64, i64)> {
     }
     s
 }
-
-#[derive(Serialize, Clone, Default, Debug, PartialEq)]
-pub struct Flow {
-    pub proto: String,
-    pub src: String,
-    pub dst: String,
-    pub path: &'static str,
-    pub bytes: u64,
-}
-
-const TOP: usize = 12;
 
 /// `/proc/net/nf_conntrack`, see `ct_seq_show()`.
 pub fn parse_conntrack(t: &str) -> Flows {
@@ -158,8 +166,10 @@ pub fn parse_conntrack(t: &str) -> Flows {
             Path::Slow
         };
         let all = |k: &str| w.iter().filter_map(|x| x.strip_prefix(k)).collect::<Vec<_>>();
-        let bytes: Vec<u64> = all("bytes=").iter().filter_map(|b| b.parse().ok()).collect();
-        f.accounting |= !bytes.is_empty();
+        // one count per direction
+        let sum = |k: &str| all(k).iter().filter_map(|b| b.parse::<u64>().ok()).reduce(|a, b| a + b);
+        let bytes = sum("bytes=");
+        f.accounting |= bytes.is_some();
         // the first tuple is the original direction
         let end = |ip: &str, port: &str| {
             let a = all(ip).first().copied().unwrap_or("?").to_string();
@@ -169,15 +179,11 @@ pub fn parse_conntrack(t: &str) -> Flows {
                 None => a,
             }
         };
-        let total: u64 = bytes.iter().sum();
-        if !bytes.is_empty() {
-            f.volumes.push((flow_key(proto, &w), path, total));
-        }
-        if total > 0 && (f.top.len() < TOP || f.top.last().is_some_and(|x| x.bytes < total)) {
-            f.top.push(Flow { proto: proto.to_string(), src: end("src=", "sport="), dst: end("dst=", "dport="), path: path.name(), bytes: total });
-            f.top.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-            f.top.truncate(TOP);
-        }
+        // "tcp 6 431999 ESTABLISHED src=...": the word before the first tuple; offloaded entries have no timeout
+        let before = w.iter().position(|x| x.starts_with("src=")).and_then(|i| w.get(i.checked_sub(1)?));
+        let state = before.filter(|s| s.len() > 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) && s.bytes().any(|b| b.is_ascii_uppercase()));
+        let state = if l.contains("[UNREPLIED]") { Some("UNREPLIED".to_string()) } else { state.map(|s| s.to_string()) };
+        f.conns.push(Conn { proto: proto.to_string(), state, src: end("src=", "sport="), dst: end("dst=", "dport="), path, bytes, packets: sum("packets="), mbps: None, key: flow_key(proto, &w) });
     }
     f
 }
@@ -187,6 +193,19 @@ pub struct Ppe {
     pub name: String,
     pub bound: u64,
     pub by_type: BTreeMap<String, u64>,
+}
+
+/// The connections of one path (all without one) whose addresses, protocol or state contain
+/// `query`, busiest first, as JSON: how many match, and the first `limit` of them.
+pub fn connections_json(conns: &[Conn], path: Option<Path>, query: &str, limit: usize) -> String {
+    let q = query.trim().to_lowercase();
+    let hit = |c: &&Conn| {
+        path.is_none_or(|p| p == c.path)
+            && (q.is_empty() || [c.src.as_str(), &c.dst, &c.proto, c.state.as_deref().unwrap_or("")].iter().any(|s| s.to_lowercase().contains(&q)))
+    };
+    let mut v: Vec<&Conn> = conns.iter().filter(hit).collect();
+    v.sort_by(|a, b| b.mbps.unwrap_or(0.0).total_cmp(&a.mbps.unwrap_or(0.0)).then(b.bytes.cmp(&a.bytes)).then_with(|| a.src.cmp(&b.src)));
+    serde_json::json!({"matching": v.len(), "items": &v[..v.len().min(limit)]}).to_string()
 }
 
 /// `ppeN/bind`: "0012a BND IPv4 5T orig=... new=... packets=1 bytes=2"
@@ -297,10 +316,7 @@ impl OffloadReader {
         }
         let ct = "/proc/sys/net/netfilter/nf_conntrack";
         let mut flows = fs.text("/proc/net/nf_conntrack").map(|t| parse_conntrack(&t));
-        let rates = flows.as_ref().and_then(|f| self.meter.step(f, now));
-        if let Some(f) = &mut flows {
-            f.volumes = vec![]; // one entry per connection: not worth copying around
-        }
+        let rates = flows.as_mut().and_then(|f| self.meter.step(f, now));
         // listing does not reset anything; -t leaves out set contents, which can be large
         let (nft, nft_error) = match fs.is_live().then(|| crate::util::run_strs("nft", &["-t", "list", "ruleset"], Duration::from_secs(5))) {
             Some(Ok(t)) => {
@@ -344,16 +360,34 @@ mod tests {
              ipv6     10 tcp      6 src=fd00::1 dst=2001:db8::1 sport=1 dport=2 packets=1 bytes=5 src=2001:db8::1 dst=fd00::1 sport=2 dport=1 packets=1 bytes=5 [OFFLOAD] mark=0 use=2\n",
         );
         assert_eq!((f.total, f.hw, f.sw, f.slow, f.accounting), (3, 1, 1, 1, true));
-        assert_eq!((f.top[0].bytes, f.top[0].path, f.top[0].dst.as_str()), (91000, "hardware", "1.1.1.1:443"));
-        assert_eq!(f.top[2].src, "[fd00::1]:1");
+        let c = &f.conns;
+        assert_eq!((c[0].bytes, c[0].packets, c[0].path, c[0].dst.as_str()), (Some(91000), Some(30), Path::Hw, "1.1.1.1:443"));
+        assert_eq!((c[0].state.as_deref(), c[1].state.as_deref(), c[2].src.as_str()), (None, Some("UNREPLIED"), "[fd00::1]:1"));
         assert_eq!(f.by_proto["tcp"], 2);
+    }
+
+    #[test]
+    fn connection_list_works_without_accounting() {
+        let f = parse_conntrack(
+            "ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.9 dst=10.0.0.1 sport=50000 dport=22 src=10.0.0.1 dst=192.168.1.9 sport=22 dport=50000 [ASSURED] mark=0 use=1\n\
+             ipv4     2 tcp      6 src=192.168.1.10 dst=1.1.1.1 sport=5000 dport=443 src=1.1.1.1 dst=9.9.9.9 sport=443 dport=5000 [HW_OFFLOAD] mark=0 use=3\n\
+             ipv4     2 icmp     1 29 src=192.168.1.10 dst=8.8.8.8 type=8 code=0 id=7 src=8.8.8.8 dst=192.168.1.10 type=0 code=0 id=7 mark=0 use=1\n",
+        );
+        let get = |p, q: &str, n| serde_json::from_str::<serde_json::Value>(&connections_json(&f.conns, p, q, n)).unwrap();
+        assert_eq!(get(None, "", 2)["matching"], 3);
+        assert_eq!(get(None, "", 2)["items"].as_array().unwrap().len(), 2);
+        let hw = get(Some(Path::Hw), "", 9);
+        assert_eq!((&hw["matching"], &hw["items"][0]["dst"], &hw["items"][0]["path"]), (&1.into(), &"1.1.1.1:443".into(), &"hw".into()));
+        assert!(hw["items"][0]["bytes"].is_null() && hw["items"][0]["state"].is_null());
+        assert_eq!(get(Some(Path::Slow), "established", 9)["items"][0]["state"], "ESTABLISHED");
+        assert_eq!(get(None, "192.168.1.10", 9)["matching"], 2);
     }
 
     #[test]
     fn throughput_by_path() {
         let line = |port: u32, bytes: u64, flag: &str| format!("ipv4     2 tcp      6 src=10.0.0.2 dst=1.1.1.1 sport={port} dport=443 packets=1 bytes={bytes} src=1.1.1.1 dst=9.9.9.9 sport=443 dport={port} packets=1 bytes=0 {flag}mark=0 use=3\n");
         let mut m = PathMeter::default();
-        let step = |m: &mut PathMeter, t: f64, s: String| m.step(&parse_conntrack(&s), t);
+        let step = |m: &mut PathMeter, t: f64, s: String| m.step(&mut parse_conntrack(&s), t);
         assert_eq!(step(&mut m, 0.0, line(1, 5_000_000_000, "[HW_OFFLOAD] ") + &line(2, 1000, "") + &line(3, 9_000_000, "")), None, "old volume is not a rate");
         // 1 grew by 125 MB in hardware, 2 closed, 3 is a new connection on the same tuple, 4 is new
         let r = step(&mut m, 10.0, line(1, 5_125_000_000, "[HW_OFFLOAD] ") + &line(3, 1_250_000, "") + &line(4, 2_500_000, "[OFFLOAD] ")).unwrap();

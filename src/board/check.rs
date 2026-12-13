@@ -34,7 +34,11 @@ pub fn judge(s: &BoardState) -> Vec<(L, String)> {
     need(
         s.power.is_some(),
         s.power.as_ref().map_or(String::new(), |p| format!("INA226: {} V, {} A, {} W{}", p.volts, p.amps, p.watts, if p.calibrated { "" } else { " (assumes a 10 mOhm shunt: compare with a power meter, then use --shunt-mohm)" })),
-        "no INA226 under /sys/bus/iio/devices (CONFIG_INA2XX_ADC)",
+        if s.power_silent {
+            "INA226 is in the device tree but its driver failed to start: the chip does not answer, probably not fitted. No power readings"
+        } else {
+            "no INA226 under /sys/bus/iio/devices (CONFIG_INA2XX_ADC)"
+        },
     );
     need(s.chips.iter().any(|c| c.id.starts_with("phy-")), format!("other sensors: {}", s.chips.iter().map(|c| c.label.clone()).collect::<Vec<_>>().join(", ")), "no AS21xxx PHY temperature in hwmon (PHY firmware loaded?)");
     need(!s.cages.is_empty(), format!("SFP cages: {}", s.cages.iter().map(|c| format!("{} {}", c.title, if c.present { "occupied" } else { "empty" })).collect::<Vec<_>>().join(", ")), "no SFP state in debugfs (run as root with debugfs mounted)");

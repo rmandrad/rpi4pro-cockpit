@@ -40,6 +40,8 @@ pub struct BoardState {
     pub fan: Option<sensors::Fan>,
     pub chips: Vec<sensors::Chip>,
     pub power: Option<sensors::Power>,
+    /// the INA226 is in the device tree but does not answer
+    pub power_silent: bool,
     pub regulators: Vec<(String, f64)>,
     pub ports: Vec<ports::Port>,
     pub cages: Vec<ports::Cage>,
@@ -52,6 +54,9 @@ pub struct BoardState {
     pub offload: offload::Offload,
     pub offload_debugfs: bool,
     pub health: Vec<health::Finding>,
+    /// kept out of `offload.flows` so that copying a sample does not copy every connection
+    #[serde(skip)]
+    pub conns: Arc<Vec<offload::Conn>>,
 }
 
 #[derive(Clone, Default)]
@@ -107,6 +112,7 @@ impl Sampler {
             self.last_slow = Some(now);
             s.chips = sensors::chips(fs);
             s.regulators = sensors::regulators(fs);
+            s.power_silent = sensors::power_monitor_silent(fs);
             if let Some(et) = &self.et {
                 self.ports.read_counters(et, &s.ports);
             }
@@ -118,6 +124,7 @@ impl Sampler {
             s.mounts = io::mounts(fs);
             s.clock = io::clock(fs, now);
             s.offload = self.offload.read(fs, self.cfg.offload_debugfs, now);
+            s.conns = Arc::new(s.offload.flows.as_mut().map(|f| std::mem::take(&mut f.conns)).unwrap_or_default());
         }
         s.health = health::judge(s);
         s.clone()
@@ -215,6 +222,7 @@ impl View {
 
 pub struct Board {
     json: Mutex<Arc<String>>,
+    conns: Mutex<Arc<Vec<offload::Conn>>>,
 }
 
 enum Feed {
@@ -248,7 +256,7 @@ pub fn sample_twice(cfg: BoardCfg, gap: Duration) -> BoardState {
 
 impl Board {
     pub fn start(cfg: BoardCfg, interval: f64, col: Arc<Collector>, log: Arc<EventLog>) -> Arc<Self> {
-        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())) });
+        let me = Arc::new(Self { json: Mutex::new(Arc::new("{}".into())), conns: Default::default() });
         let out = me.clone();
         std::thread::Builder::new()
             .name("board".into())
@@ -262,6 +270,7 @@ impl Board {
                         Ok(s) => {
                             view.diff(&s, &log);
                             col.record(now, series(&s));
+                            *out.conns.lock().unwrap_or_else(|e| e.into_inner()) = s.conns.clone();
                             let j = serde_json::to_string(&s).unwrap_or_else(|_| "{}".into());
                             *out.json.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(j);
                         }
@@ -276,6 +285,11 @@ impl Board {
             })
             .expect("spawn board sampler");
         me
+    }
+
+    pub fn connections(&self, path: Option<offload::Path>, query: &str, limit: usize) -> String {
+        let c = self.conns.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        offload::connections_json(&c, path, query, limit)
     }
 
     pub fn json(&self) -> Arc<String> {

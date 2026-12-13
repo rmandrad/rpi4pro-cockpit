@@ -158,6 +158,13 @@ pub fn power(fs: &Fs, shunt_override_mohm: Option<f64>) -> Option<Power> {
     Some(Power { volts: r(volts), amps: r(amps), watts: r(volts * amps), shunt_mohm: mohm, calibrated: shunt_override_mohm.is_some() || in_dt })
 }
 
+/// The device tree lists an INA226 but no driver holds it: the probe failed, normally because the
+/// chip does not answer ("ina2xx_adc 3-0040: error configuring the device"), i.e. it is not fitted.
+pub fn power_monitor_silent(fs: &Fs) -> bool {
+    let base = "/sys/bus/i2c/devices";
+    fs.list(base).iter().any(|d| fs.text(&format!("{base}/{d}/name")).as_deref() == Some("ina226") && !fs.exists(&format!("{base}/{d}/driver")))
+}
+
 pub fn regulators(fs: &Fs) -> Vec<(String, f64)> {
     let base = "/sys/class/regulator";
     fs.list(base)
@@ -211,6 +218,16 @@ mod tests {
         assert_eq!(c[0].temp, Some(61.3));
         assert_eq!((c[1].tx_dbm, c[1].rx_dbm), (Some(-3.01), Some(-40.0)));
         assert_eq!(c[1].alarms, ["power2_lcrit_alarm"]);
+    }
+
+    #[test]
+    fn ina226_listed_but_silent() {
+        let t = Tree::new("ina-dead");
+        assert!(!power_monitor_silent(&t.fs()), "not in the device tree at all");
+        t.file("sys/bus/i2c/devices/3-0040/name", "ina226\n");
+        assert!(power_monitor_silent(&t.fs()) && power(&t.fs(), None).is_none());
+        t.file("sys/bus/i2c/devices/3-0040/driver/bind", "");
+        assert!(!power_monitor_silent(&t.fs()));
     }
 
     #[test]
