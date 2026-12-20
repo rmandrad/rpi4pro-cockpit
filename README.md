@@ -146,6 +146,8 @@ On OpenWrt use the procd script in [docs/wifi.md](docs/wifi.md#saving-the-histor
 
 To update, copy the new binary next to the old one and rename it, since a running binary cannot be overwritten:
 `mv rpi4pro-cockpit.new rpi4pro-cockpit && systemctl restart rpi4pro-cockpit`.
+When building on the machine that runs it, `make && sudo make install` does this and restarts the service if it is
+running (`TARGET=aarch64-unknown-linux-musl` for a cross-compiled binary, `PREFIX`/`DESTDIR` as usual).
 
 Run it as root: debugfs (SFP state, Wi-Fi counters), the connection table and the kernel log need it. Without
 `--history-file` the history is lost at a restart.
