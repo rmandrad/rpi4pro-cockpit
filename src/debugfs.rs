@@ -44,11 +44,30 @@ fn first_num(s: &str) -> Option<u64> {
     re!(r"\d+").find(s).and_then(|m| m.as_str().parse().ok())
 }
 
-/// One entry per phy section of `tx_stats`.
-pub fn parse_tx_stats(text: &str) -> Vec<TxStats> {
+/// One entry per phy section of `tx_stats`, plus the device-wide A-MSDU histogram.
+///
+/// Older drivers print the A-MSDU lines inside each phy section (per-band `mib->tx_amsdu`).
+/// Newer ones print them once after all phy sections under `Tx MSDU statistics (device-wide):`
+/// (mt76 6df73b95, `dev->tx_amsdu`); those go to the second value, not to the last band.
+pub fn parse_tx_stats(text: &str) -> (Vec<TxStats>, Vec<u64>) {
     let mut out: Vec<TxStats> = vec![];
+    let mut device: Vec<u64> = vec![];
+    let mut device_wide = false;
     for line in text.lines() {
+        if line.starts_with("Tx MSDU statistics (device-wide)") {
+            device_wide = true;
+            continue;
+        }
+        if let Some(c) = re!(r"^AMSDU pack count of (\d+) MSDU in TXD:\s*(\d+)").captures(line) {
+            let n = c[2].parse().unwrap_or(0);
+            match out.last_mut() {
+                Some(cur) if !device_wide => cur.amsdu.push(n),
+                _ => device.push(n),
+            }
+            continue;
+        }
         if let Some(c) = re!(r"^Phy (\S+), Phy band (\d+)").captures(line) {
+            device_wide = false;
             out.push(TxStats {
                 phy: c[1].trim_end_matches(',').to_string(),
                 band: c[2].parse().unwrap_or(0),
@@ -70,11 +89,9 @@ pub fn parse_tx_stats(text: &str) -> Vec<TxStats> {
             cur.success = first_num(&after(line));
         } else if line.starts_with("Tx PER:") {
             cur.per = first_num(&after(line)).map(|v| v as u32);
-        } else if let Some(c) = re!(r"^AMSDU pack count of (\d+) MSDU in TXD:\s*(\d+)").captures(line) {
-            cur.amsdu.push(c[2].parse().unwrap_or(0));
         }
     }
-    out
+    (out, device)
 }
 
 fn table_cells(line: &str) -> Vec<&str> {
@@ -127,7 +144,7 @@ pub fn read_hw(phy: &str, root: &str) -> Hw {
     }
     let rd = |n: &str| read_text(d.join(n));
     let trimmed = |n: &str| rd(n).map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    hw.tx = rd("tx_stats").map(|t| parse_tx_stats(&t)).unwrap_or_default();
+    (hw.tx, hw.amsdu) = rd("tx_stats").map(|t| parse_tx_stats(&t)).unwrap_or_default();
     hw.queues = rd("xmit-queues").map(|t| parse_xmit_queues(&t)).unwrap_or_default();
     hw.twt = rd("twt_stats").map(|t| parse_twt(&t)).unwrap_or_default();
     hw.rdd = trimmed("rdd_monitor");
@@ -161,7 +178,8 @@ mod tests {
 
     #[test]
     fn tx_stats() {
-        let v = parse_tx_stats(TX);
+        let (v, device) = parse_tx_stats(TX);
+        assert!(device.is_empty());
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].phy, "phy0");
         assert_eq!((v[0].attempts, v[0].success, v[0].per), (Some(80000), Some(70000), Some(12)));
@@ -170,6 +188,18 @@ mod tests {
         assert_eq!(v[0].ampdu_len.len(), 3);
         assert_eq!(v[0].amsdu, vec![50, 50]);
         assert_eq!((v[1].band, v[1].per), (1, Some(100)));
+    }
+
+    /// Newer mt76: A-MSDU counters are per device and printed once after the last phy section.
+    const TX_DEVICE_WIDE: &str = "\nPhy phy0, Phy band 0\nTx attempts:    80000 (MPDUs)\nTx success:    70000 (MPDUs)\nTx PER: 13%\n\nPhy phy1, Phy band 1\nTx attempts:        0 (MPDUs)\nTx success:        0 (MPDUs)\nTx PER: N/A\n\nPhy phy2, Phy band 2\nTx attempts:      100 (MPDUs)\nTx success:       90 (MPDUs)\nTx PER: 10%\nTx MSDU statistics (device-wide):\nAMSDU pack count of 1 MSDU in TXD:       30 ( 75%)\nAMSDU pack count of 2 MSDU in TXD:       10 ( 25%)\nAMSDU pack count of 3 MSDU in TXD:        0 \n";
+
+    #[test]
+    fn tx_stats_device_wide_amsdu() {
+        let (v, device) = parse_tx_stats(TX_DEVICE_WIDE);
+        assert_eq!(v.len(), 3);
+        assert!(v.iter().all(|t| t.amsdu.is_empty()));
+        assert_eq!(device, vec![30, 10, 0]);
+        assert_eq!((v[1].per, v[2].band, v[2].per), (None, 2, Some(10)));
     }
 
     #[test]

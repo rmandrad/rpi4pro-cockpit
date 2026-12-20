@@ -154,6 +154,8 @@ pub struct Hw {
     pub phy: String,
     pub readable: bool,
     pub tx: Vec<TxStats>,
+    /// Device-wide A-MSDU histogram (newer drivers); empty when the driver reports it per band.
+    pub amsdu: Vec<u64>,
     pub queues: Vec<Queue>,
     pub twt: Vec<Twt>,
     pub rdd: Option<String>,

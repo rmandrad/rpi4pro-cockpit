@@ -426,16 +426,22 @@ const updateStaViews = () => staViews.forEach(v => v.update());
 
 function renderHw(st) {
   const txs = st.hw.flatMap(h => h.tx.map(t => ({...t, dev: h.phy})));
+  const amsduHist = (am, label) => {
+    const tot = am.reduce((a, b) => a + b, 0) || 1;
+    return `<div class="muted" style="margin-top:6px">${label}</div>
+      <div class="hist">${am.map((v, i) => `<i title="${i + 1} MSDU: ${v}" style="height:${Math.max(2, v / tot * 100)}%"></i>`).join("")}</div>`;
+  };
+  const devAmsdu = st.hw.filter(h => (h.amsdu || []).length).map(h =>
+    `<div class="card"><b>${esc(h.phy)}</b> <span class="muted">all bands</span>${amsduHist(h.amsdu, "A-MSDU size histogram (device-wide)")}</div>`);
   $("tx").innerHTML = txs.map(t => {
-    const am = t.amsdu || [], tot = am.reduce((a, b) => a + b, 0) || 1;
+    const am = t.amsdu || [];
     return `<div class="card"><b>${esc(t.phy)}</b> <span class="muted">band ${t.band}</span>
       <div class="kv"><span>Attempts</span><span>${esc(t.attempts)}</span>
       <span>Success</span><span>${esc(t.success)}</span>
       <span>PER</span><span>${fmt(t.per, 0, " %")}</span><span>BA miss</span><span>${esc(t.ba_miss)}</span></div>
       <div class="bar"><i style="width:${Math.min(100, t.per || 0)}%;background:var(--bad)"></i></div>
-      <div class="muted" style="margin-top:6px">A-MSDU size histogram</div>
-      <div class="hist">${am.map((v, i) => `<i title="${i + 1} MSDU: ${v}" style="height:${Math.max(2, v / tot * 100)}%"></i>`).join("")}</div></div>`;
-  }).join("") || '<div class="muted">no tx_stats (debugfs unreadable?)</div>';
+      ${am.length ? amsduHist(am, "A-MSDU size histogram") : ""}</div>`;
+  }).concat(devAmsdu).join("") || '<div class="muted">no tx_stats (debugfs unreadable?)</div>';
 
   let m = "";
   for (const h of st.hw) {

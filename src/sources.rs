@@ -522,7 +522,7 @@ impl Source for DemoSource {
                 success: Some(ok),
                 per: Some(per[b as usize]),
                 ba_miss: Some(att / 400),
-                amsdu: vec![60 - 15 * b as u64, 20, 10, 6 + 4 * b as u64, 2, 1, 1, 0],
+                amsdu: vec![],
                 ampdu_len: ["1", "2-4", "5-8", "9-16", "17-32", "33-64"].map(String::from).to_vec(),
                 ampdu_cnt: vec![200, 300, 800, 2500, 9000, 24000],
             });
@@ -535,6 +535,7 @@ impl Source for DemoSource {
             phy: "phy0".into(),
             readable: true,
             tx,
+            amsdu: vec![150, 60, 30, 30, 6, 3, 3, 0],
             queues,
             twt: vec![Twt { wcid: 3, id: 1, flags: "spt-a".into(), exp: 10, mantissa: 512, duration: 64, tsf: 123456789 }],
             rdd: Some("not running".into()),
