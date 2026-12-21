@@ -16,9 +16,12 @@ const PHY_INFO_EVERY: Duration = Duration::from_secs(600);
 const SCAN_KEEP_S: f64 = 15.0 * 60.0;
 
 /// Neighbour BSSes remembered across reads of the kernel's scan cache.
+/// One interface's BSSes: (BSSID, frequency) -> the BSS and when it was last seen (unix seconds).
+type IfaceBsses = HashMap<(String, u32), (Bss, f64)>;
+
 #[derive(Default)]
 pub struct ScanStore {
-    by_iface: HashMap<String, HashMap<(String, u32), (Bss, f64)>>,
+    by_iface: HashMap<String, IfaceBsses>,
 }
 
 impl ScanStore {

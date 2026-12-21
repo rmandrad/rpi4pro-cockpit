@@ -20,11 +20,11 @@ fn r1(x: f64) -> f64 {
 /// Connection `i` of the demo, between private and documentation addresses.
 fn demo_conn(i: u64, path: offload::Path, t: f64) -> offload::Conn {
     let (a, b) = (i * 7919 % 200, i * 104_729 % 250);
-    let udp = i % 5 == 0;
-    let (src, dst) = if i % 9 == 4 { (format!("[2001:db8::{:x}]", 16 + a), format!("[2001:db8:1::{b:x}]")) } else { (format!("192.168.1.{}", 20 + a), format!("{}.{}", if i % 2 == 0 { "203.0.113" } else { "198.51.100" }, 1 + b)) };
+    let udp = i.is_multiple_of(5);
+    let (src, dst) = if i % 9 == 4 { (format!("[2001:db8::{:x}]", 16 + a), format!("[2001:db8:1::{b:x}]")) } else { (format!("192.168.1.{}", 20 + a), format!("{}.{}", if i.is_multiple_of(2) { "203.0.113" } else { "198.51.100" }, 1 + b)) };
     // a few large flows, a long tail
     let mbps = (300.0 / (1.0 + i as f64 * 1.7) * wob(t, i as f64) * 1000.0).round() / 1000.0;
-    let state = if udp { (i % 35 == 0 && path == offload::Path::Slow).then_some("UNREPLIED") } else if path == offload::Path::Slow { Some(["ESTABLISHED", "TIME_WAIT", "SYN_SENT"][(i % 3) as usize]) } else { None };
+    let state = if udp { (i.is_multiple_of(35) && path == offload::Path::Slow).then_some("UNREPLIED") } else if path == offload::Path::Slow { Some(["ESTABLISHED", "TIME_WAIT", "SYN_SENT"][(i % 3) as usize]) } else { None };
     offload::Conn::demo(i, if udp { "udp" } else { "tcp" }, state, format!("{src}:{}", 32_768 + i * 37 % 28_000), format!("{dst}:{}", [443, 80, 53, 22, 8443][(i % 5) as usize]), path, ((4e9 / (1.0 + i as f64)) + 150.0 / (1.0 + i as f64 * 1.7) * t * 125e3) as u64, mbps)
 }
 

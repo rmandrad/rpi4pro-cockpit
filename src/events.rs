@@ -140,9 +140,7 @@ pub fn classify_kmsg(rec: &str) -> Option<(&'static str, &'static str, String)> 
         } else {
             return None;
         }
-    } else if sev <= 4 && BOARD_DRIVERS.iter().any(|d| m.contains(d)) {
-        "kernel"
-    } else if (m.contains("cfg80211") || m.contains("ieee80211")) && sev <= 4 {
+    } else if sev <= 4 && (BOARD_DRIVERS.iter().any(|d| m.contains(d)) || m.contains("cfg80211") || m.contains("ieee80211")) {
         "kernel"
     } else {
         return None;

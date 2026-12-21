@@ -65,10 +65,13 @@ pub fn now_ts() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
+/// A radio of the previous sample: interface and link id -> freq, width, channel.
+type RadioView = HashMap<(String, Option<u32>), (Option<u32>, Option<u32>, Option<u32>)>;
+
 /// What the previous sample looked like, to log changes.
 #[derive(Default)]
 struct View {
-    radios: HashMap<(String, Option<u32>), (Option<u32>, Option<u32>, Option<u32>)>, // freq, width, channel
+    radios: RadioView,
     stations: HashMap<String, (String, BTreeSet<u32>)>,
     rdd: HashMap<String, Option<String>>,
     hostapd: HashMap<String, BTreeMap<String, String>>,
@@ -985,8 +988,7 @@ mod tests {
     #[test]
     fn demo_pipeline_produces_everything() {
         let (c, log) = collector(ControlCfg::default());
-        let mut inner = Inner::default();
-        inner.airtime = AirtimeCtl::new(AirtimeCfg::default(), false);
+        let mut inner = Inner { airtime: AirtimeCtl::new(AirtimeCfg::default(), false), ..Default::default() };
         let raw = |c: &Collector| lock(&c.source).raw();
         let (s1, _, _) = c.process(&mut inner, raw(&c), 100.0);
         assert!(s1.stations[0].stats.mbps_tx.is_none());

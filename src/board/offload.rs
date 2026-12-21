@@ -96,6 +96,7 @@ pub struct PathRates {
 }
 
 impl Conn {
+    #[allow(clippy::too_many_arguments)] // demo data: one argument per field that varies
     pub(super) fn demo(key: u64, proto: &str, state: Option<&str>, src: String, dst: String, path: Path, bytes: u64, mbps: f64) -> Self {
         let ip = |s: &str| s.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
         let (hosts, dst_ip) = ([ip(&src), ip(&dst)], ip(&dst));

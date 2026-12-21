@@ -303,7 +303,7 @@ pub fn parse_scan_dump(text: &str) -> Vec<Bss> {
         if let Some(v) = t.strip_prefix("freq:") {
             cur.freq = fnum(v.trim()).unwrap_or(0);
         } else if let Some(v) = t.strip_prefix("signal:") {
-            cur.signal = v.trim().split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(-100.0);
+            cur.signal = v.split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(-100.0);
         } else if let Some(v) = t.strip_prefix("SSID:") {
             cur.ssid = v.trim().to_string();
         } else if let Some(c) = re!(r"^last seen: (\d+) ms ago").captures(t) {

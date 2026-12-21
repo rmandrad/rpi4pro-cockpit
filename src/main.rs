@@ -175,7 +175,7 @@ fn parse_args() -> Result<Args, String> {
             "--port" => a.port = val("--port")?.parse().map_err(|_| "bad --port")?,
             "--interval" => {
                 a.interval = val("--interval")?.parse().map_err(|_| "bad --interval")?;
-                if !(a.interval >= 0.2) {
+                if a.interval.is_nan() || a.interval < 0.2 {
                     return Err("--interval must be >= 0.2".into());
                 }
             }
@@ -184,7 +184,7 @@ fn parse_args() -> Result<Args, String> {
             "--history-file" => a.history_file = Some(val("--history-file")?),
             "--history-save" => {
                 a.history_save = val("--history-save")?.parse().map_err(|_| "bad --history-save")?;
-                if !(a.history_save >= 10.0) {
+                if a.history_save.is_nan() || a.history_save < 10.0 {
                     return Err("--history-save must be >= 10".into());
                 }
             }
@@ -297,25 +297,6 @@ fn text_summary(st: &State) -> String {
     }
     out.extend(st.errors.iter().map(|e| format!("! {e}")));
     out.join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_listen;
-
-    #[test]
-    fn listen_forms() {
-        let p = |s| parse_listen(s, "127.0.0.1");
-        assert_eq!(p("0.0.0.0:8080"), Ok(("0.0.0.0".into(), 8080)));
-        assert_eq!(p("192.168.1.1:8996"), Ok(("192.168.1.1".into(), 8996)));
-        assert_eq!(p("[::1]:9000"), Ok(("::1".into(), 9000)));
-        assert_eq!(p(":8080"), Ok(("127.0.0.1".into(), 8080)));
-        assert_eq!(p("8080"), Ok(("127.0.0.1".into(), 8080)));
-        assert_eq!(p("router.lan:80"), Ok(("router.lan".into(), 80)));
-        assert!(p("1.2.3.4:").is_err());
-        assert!(p("1.2.3.4:99999").is_err());
-        assert!(p("nonsense").is_err());
-    }
 }
 
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -475,5 +456,24 @@ fn main() {
     if let Err(e) = server::serve(col, board, log, &a.bind, a.port, a.demo) {
         eprintln!("rpi4pro-cockpit: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_listen;
+
+    #[test]
+    fn listen_forms() {
+        let p = |s| parse_listen(s, "127.0.0.1");
+        assert_eq!(p("0.0.0.0:8080"), Ok(("0.0.0.0".into(), 8080)));
+        assert_eq!(p("192.168.1.1:8996"), Ok(("192.168.1.1".into(), 8996)));
+        assert_eq!(p("[::1]:9000"), Ok(("::1".into(), 9000)));
+        assert_eq!(p(":8080"), Ok(("127.0.0.1".into(), 8080)));
+        assert_eq!(p("8080"), Ok(("127.0.0.1".into(), 8080)));
+        assert_eq!(p("router.lan:80"), Ok(("router.lan".into(), 80)));
+        assert!(p("1.2.3.4:").is_err());
+        assert!(p("1.2.3.4:99999").is_err());
+        assert!(p("nonsense").is_err());
     }
 }

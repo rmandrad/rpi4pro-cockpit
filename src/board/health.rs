@@ -135,9 +135,11 @@ mod tests {
 
     #[test]
     fn heat_fan_clock_and_links() {
-        let mut s = BoardState::default();
-        s.zones = vec![sensors::Zone { name: "cpu-thermal".into(), temp: 60.0, trips: vec![("active".into(), 40.0), ("hot".into(), 120.0)] }];
-        s.fan = Some(sensors::Fan { level: Some(0), ..Default::default() });
+        let mut s = BoardState {
+            zones: vec![sensors::Zone { name: "cpu-thermal".into(), temp: 60.0, trips: vec![("active".into(), 40.0), ("hot".into(), 120.0)] }],
+            fan: Some(sensors::Fan { level: Some(0), ..Default::default() }),
+            ..Default::default()
+        };
         assert_eq!(ids(&s), ["fan:off"]);
         s.fan = None;
         s.zones[0].temp = 112.0;
