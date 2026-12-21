@@ -17,3 +17,10 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# make deploy: parallel codegen and thin LTO, for a much shorter build than release's single
+# codegen unit with fat LTO, at the cost of a somewhat larger binary
+[profile.deploy]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
