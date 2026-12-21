@@ -37,6 +37,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .radio .top { display: flex; justify-content: space-between; align-items: baseline; }
 .band { font-weight: 600; }
 .band.b24 { color: var(--b24); } .band.b5 { color: var(--b5); } .band.b6 { color: var(--b6); }
+.band.active { text-decoration: underline; text-underline-offset: 3px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin-top: 6px; font-size: 13px; }
 .kv > span:nth-child(odd) { color: var(--muted); }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
@@ -311,7 +312,7 @@ function renderRadios(st) {
 
 function linkCard(s, l) {
   return `<div class="card">
-    <div><span class="band ${bandCls(l.band)}">${esc(l.band || "link")}</span> link ${l.id}
+    <div><span class="band ${bandCls(l.band)}">${esc(l.band || "link")}</span> link ${l.id}${s.active_link === l.id ? ' <span class="pill">active</span>' : ""}
       <span class="muted">${l.channel != null ? "ch " + esc(l.channel) : ""} ${esc(l.addr || "")}</span></div>
     <div class="kv">
       <span>Signal</span><span class="${sigCls(l.signal)}">${fmt(l.signal, 0, " dBm")} <span class="muted">(SNR ${fmt(l.snr, 0, " dB")})</span></span>
@@ -319,6 +320,22 @@ function linkCard(s, l) {
       <span>Retries</span><span>${fmt(l.retry_pct, 1, " %")}</span>
       <span>Rate</span><span>${rateStr(l.tx_rate)}</span>
     </div></div>`;
+}
+
+// The tx rate iw / the kernel report for an MLO station is one link's rate, not the 6 GHz one necessarily.
+// The row shows the sum of the links' rates instead (the expanded row has each link's rate).
+function staRate(s) {
+  const ls = s.links.filter(l => l.tx_rate?.mbps != null);
+  if (!s.mlo || !ls.length) return rateStr(s.tx_rate);
+  const sum = ls.reduce((a, l) => a + l.tx_rate.mbps, 0);
+  const tip = ls.map(l => `${l.band || "link " + l.id}: ${rateStr(l.tx_rate)}`).join("\n");
+  return `<span title="${esc(tip)}">${esc(fmt(sum, 0))} Mb/s · ${ls.length} links</span>`;
+}
+
+// an MLO station's signal and SNR are those of its active link (the underlined band)
+function actTip(s) {
+  const l = s.links.find(l => l.id === s.active_link);
+  return l ? ` title="of the active link: ${esc(l.band || "link " + l.id)} (link ${l.id})"` : "";
 }
 
 // the row shows the IPv4 plus one global IPv6; the detail line below lists every address
@@ -335,10 +352,10 @@ function renderStas(st) {
     const exp = open.has(s.mac);
     h += `<tr class="sta" data-mac="${esc(s.mac)}"><td>${exp ? "▾" : "▸"} ${s.name ? `<b>${esc(s.name)}</b> ` : ""}${esc(s.mac)}${staIps(s)}
       ${s.mlo ? '<span class="pill mlo">MLO</span>' : ""}</td><td>${esc(s.iface)}</td>
-      <td class="num ${sigCls(s.signal)}">${fmt(s.signal, 0)}</td><td class="num">${fmt(s.snr, 0)}</td>
+      <td class="num ${sigCls(s.signal)}"${actTip(s)}>${fmt(s.signal, 0)}</td><td class="num"${actTip(s)}>${fmt(s.snr, 0)}</td>
       <td class="num">${fmt(s.mbps_tx, 1)}</td><td class="num">${fmt(s.mbps_rx, 1)}</td>
-      <td class="num">${fmt(s.retry_pct, 1)}</td><td>${rateStr(s.tx_rate)}</td>
-      <td>${s.links.map(l => `<span class="band ${bandCls(l.band)}">${esc(l.band || l.id)}</span>`).join(" ") || "–"}</td></tr>`;
+      <td class="num">${fmt(s.retry_pct, 1)}</td><td>${staRate(s)}</td>
+      <td>${s.links.map(l => `<span class="band ${bandCls(l.band)}${s.active_link === l.id ? " active" : ""}">${esc(l.band || l.id)}</span>`).join(" ") || "–"}</td></tr>`;
     if (exp) {
       h += `<tr class="detail"><td colspan="9">
         <div class="muted">${(s.ips || []).length ? "addresses " + (s.ips || []).map(esc).join(", ") + " · " : ""}connected ${fmt(s.connected_s, 0, " s")} · inactive ${fmt(s.inactive_ms, 0, " ms")}

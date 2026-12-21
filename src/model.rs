@@ -72,6 +72,9 @@ pub struct Station {
     pub phy: String,
     pub mlo: bool,
     pub links: Vec<Link>,
+    /// MLO: the link carrying the traffic, whose signal and SNR are the station's (see `collector::active_link`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_link: Option<u32>,
     #[serde(flatten)]
     pub stats: Stats,
 }

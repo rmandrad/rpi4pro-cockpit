@@ -148,6 +148,8 @@ struct Inner {
     airtime: AirtimeCtl,
     steer: SteerCtl,
     view: View,
+    /// MLO station -> (last update, link id) of its active link, kept while the station is idle
+    active_link: HashMap<String, (f64, u32)>,
 }
 
 pub struct Collector {
@@ -357,7 +359,6 @@ impl Collector {
             push_long(inner, format!("{sid}:tx"), now, s.stats.mbps_tx);
             push_long(inner, format!("{sid}:rx"), now, s.stats.mbps_rx);
             push_long(inner, format!("{sid}:retry"), now, s.stats.retry_pct.filter(|_| sent));
-            push(inner, format!("{sid}:sig"), now, s.stats.signal.map(f64::from));
 
             for l in &mut s.links {
                 let lkey = format!("sta|{}|{}|{}", s.iface, s.mac, l.id);
@@ -391,12 +392,23 @@ impl Collector {
                     push(inner, key, now, Some(snr as f64));
                 }
             }
+            let prev = inner.active_link.get(&s.mac).map(|a| a.1);
+            s.active_link = if s.mlo { active_link(prev, &s.links) } else { None };
+            if let Some(id) = s.active_link {
+                inner.active_link.insert(s.mac.clone(), (now, id));
+            }
             s.stats.snr = if s.links.is_empty() {
                 let rs: Vec<&Radio> = radios.iter().filter(|r| r.iface == s.iface).collect();
                 if rs.len() == 1 { s.stats.signal.zip(rs[0].noise).map(|(a, b)| a - b) } else { None }
+            } else if let Some(l) = s.active_link.and_then(|id| s.links.iter().find(|l| l.id == id)) {
+                // iw's station signal is one link's (the first, as seen on a BPI-R4 Pro): use the active link's
+                s.stats.signal = l.stats.signal;
+                s.stats.signal_avg = l.stats.signal_avg;
+                l.stats.snr
             } else {
                 s.links.iter().filter_map(|l| l.stats.snr).max()
             };
+            push(inner, format!("sta:{}:sig", s.mac), now, s.stats.signal.map(f64::from));
             push_long(inner, format!("sta:{}:snr", s.mac), now, s.stats.snr.map(f64::from));
         }
 
@@ -642,6 +654,23 @@ fn clients(radios: &[Radio], stas: &[Station]) -> BTreeMap<String, usize> {
     n
 }
 
+/// Traffic (TX + RX, Mb/s) on a link above which it counts as carrying the station's traffic:
+/// below it, management and keep-alive frames would make an idle station's link flip.
+const ACTIVE_MBPS: f64 = 0.1;
+
+/// The link of an MLO station whose signal / SNR describe it: the one with the most traffic now.
+/// While the station is idle, the previous active link stays; with none (yet), the link that
+/// carried the most bytes since association. Only links with a signal are considered.
+fn active_link(prev: Option<u32>, links: &[Link]) -> Option<u32> {
+    let ls = || links.iter().filter(|l| l.stats.signal.is_some());
+    let mbps = |l: &Link| l.stats.mbps_tx.unwrap_or(0.0) + l.stats.mbps_rx.unwrap_or(0.0);
+    if let Some(l) = ls().max_by(|a, b| mbps(a).total_cmp(&mbps(b))).filter(|l| mbps(l) >= ACTIVE_MBPS) {
+        return Some(l.id);
+    }
+    let bytes = |l: &Link| l.stats.tx_bytes.unwrap_or(0) + l.stats.rx_bytes.unwrap_or(0);
+    prev.filter(|p| ls().any(|l| l.id == *p)).or_else(|| ls().max_by_key(|l| bytes(l)).map(|l| l.id))
+}
+
 /// Keep what is known about a station (name, addresses, bands) for the history after it leaves.
 fn remember(inner: &mut Inner, s: &Station, ifaces: &[Iface], now: f64) {
     let m = inner.sta_meta.entry(s.mac.clone()).or_insert_with(|| StaMeta { first: now, ..Default::default() });
@@ -780,6 +809,7 @@ fn gc(inner: &mut Inner, now: f64) {
         }
     }
     inner.prev.retain(|_, (t, _)| now - *t <= STALE_SECS);
+    inner.active_link.retain(|_, (t, _)| now - *t <= STALE_SECS);
     // points age out of their tier; a series goes once nothing is left inside its tier's window
     for n in 0..TIERS.len() {
         inner.long.series[n].retain(|_, h| {
@@ -915,6 +945,24 @@ mod tests {
         let log = EventLog::new();
         let ctl = Control::new(cfg, log.clone());
         (Collector::new(Box::new(DemoSource::new()), 2.0, ctl, log.clone()), log)
+    }
+
+    #[test]
+    fn active_link_follows_traffic_and_holds_when_idle() {
+        let l = |id: u32, sig: Option<i32>, mbps: Option<f64>, bytes: u64| Link {
+            id,
+            stats: Stats { signal: sig, mbps_tx: mbps, tx_bytes: Some(bytes), ..Default::default() },
+            ..Default::default()
+        };
+        // the busier link wins, whatever the previous one
+        assert_eq!(active_link(Some(0), &[l(0, Some(-33), Some(1.0), 900), l(2, Some(-50), Some(2.5), 100)]), Some(2));
+        // idle (below ACTIVE_MBPS): keep the previous link
+        assert_eq!(active_link(Some(2), &[l(0, Some(-33), Some(0.05), 900), l(2, Some(-50), Some(0.0), 100)]), Some(2));
+        // idle and no previous link (or it is gone): most bytes since association
+        assert_eq!(active_link(None, &[l(0, Some(-33), None, 900), l(2, Some(-50), None, 100)]), Some(0));
+        assert_eq!(active_link(Some(1), &[l(0, Some(-33), None, 100), l(2, Some(-50), None, 900)]), Some(2));
+        // a link without a signal is never chosen
+        assert_eq!(active_link(None, &[l(0, Some(-33), Some(0.5), 1), l(2, None, Some(9.0), 900)]), Some(0));
     }
 
     #[test]

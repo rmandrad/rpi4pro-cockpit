@@ -8,7 +8,9 @@ rest of the board are in the [README](../README.md).
 - **Radios / links** - channel, width, TX power, noise floor and airtime busy/tx/rx % per link (2.4 / 5 / 6 GHz).
 - **Stations** - signal, **SNR**, throughput, retry ratio and rates; click a station for its last 10 min of download,
   upload, signal and SNR (per link for MLO clients), drawn like the traffic charts. Per-link numbers come straight from nl80211 (the kernel's `NL80211_ATTR_MLO_LINKS`), because `iw`
-  prints an MLO client as one aggregated record.
+  prints an MLO client as one aggregated record. For an MLO client the row's signal and SNR are those of its
+  **active link** (underlined in the Links column): the link with the most traffic (over 0.1 Mb/s), kept while the
+  client is idle. Its TX rate is the sum of its links' rates (each link's rate on hover).
 - **Traffic history** - client throughput per band or per station as stacked bars (download up, upload below),
   with a hover tooltip, legend, and totals / average / 95th percentile / peak for the shown period, plus airtime
   busy (tx / rx / other) per link. By station it adds when each station was connected, and its SNR and TX retries.
